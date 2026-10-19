@@ -27,6 +27,7 @@
 // alertConfig) live in a `kv` table keyed by name.
 
 import { neon, neonConfig } from '@neondatabase/serverless';
+import pg from 'pg';
 
 let _client = null;        // neon HTTP client — single function, no pool
 let _schemaReady = null;
@@ -40,6 +41,13 @@ function getClient() {
       'DATABASE_URL is not set. Add it to .env (local) or via `vercel env add DATABASE_URL production`. ' +
       'Get the connection string from the Neon dashboard: https://console.neon.tech'
     );
+  }
+  // Self-hosted / plain Postgres (Docker, LAN) — the Neon HTTP transport only
+  // speaks Neon's SQL-over-HTTPS endpoint, so for any non-Neon host we use the
+  // standard node-postgres Pool instead. Same pool.query(sql, params) surface.
+  if (!/neon\.tech|neon\.build/i.test(cs)) {
+    _client = new pg.Pool({ connectionString: cs, max: 10 });
+    return _client;
   }
   // Normalize the connection string for the Neon *serverless HTTP* transport.
   //
