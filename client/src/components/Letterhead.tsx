@@ -53,7 +53,7 @@ export function Letterhead({ officer, user, onLogout, onMenuToggle, menuOpen, on
           <div className="officer-avatar">{initials}</div>
           <div className="officer-meta">
             <div className="name">{name}</div>
-            <div className="rank">{rank}</div>
+            <div className="rank" title={user?.substantiveRank ? `Rank: ${user.rank} · substantive: ${user.substantiveRank}` : undefined}>{rank}</div>
           </div>
         </div>
         {user && onLogout && (

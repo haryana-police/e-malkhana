@@ -112,6 +112,34 @@ export function malkhanaRoleOf(roleTitle) {
 
 const DESIGNATION = { SHO: 'SHO', MM: 'Malkhana Moharrir' };
 
+// Short rank codes used on the header, the register and every printed form.
+// HRMS `raw_rank` cannot be used for this: the sheet carries mixed tokens
+// (EASI / ESI / EHC / CONST), so the short code is derived from the full
+// substantive rank name. The full name stays available for the tooltip.
+const RANK_SHORT = [
+  [/^DIRECTOR GENERAL|^DGP/, 'DGP'],
+  [/^ADDL?\.? ?DIRECTOR GENERAL|^ADG/, 'ADGP'],
+  [/^INSPECTOR GENERAL|^IG/, 'IG'],
+  [/^DEPUTY INSPECTOR GENERAL|^DIG/, 'DIG'],
+  [/^SENIOR SUPERINTENDENT|^SSP/, 'SSP'],
+  [/^SUPERINTENDENT OF POLICE|^SP\b/, 'SP'],
+  [/^ADDITIONAL SUPERINTENDENT|^ADDL\.? ?SP|^ASP/, 'ASP'],
+  [/^DEPUTY SUPERINTENDENT|^DSP/, 'DSP'],
+  [/^INSPECTOR|^INSP\b/, 'Insp'],
+  [/^ASSISTANT SUB ?INSPECTOR|^ASI/, 'ASI'],
+  [/^SUB ?INSPECTOR|^SI\b/, 'SI'],
+  [/^HEAD CONSTABLE|^HC\b/, 'HC'],
+  [/^CONSTABLE|^CT\b/, 'CT'],
+];
+
+/** "Head Constable" -> "HC", "Sub Inspector" -> "SI", unknown -> as-is. */
+export function shortRank(rank) {
+  const r = String(rank || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  if (!r) return '';
+  for (const [re, code] of RANK_SHORT) if (re.test(r)) return code;
+  return String(rank || '').trim();
+}
+
 function initialsOf(name) {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return 'MM';
@@ -276,7 +304,8 @@ export async function authenticate(loginId, password) {
   const user = {
     id: String(officer.upc || id).toUpperCase(),
     name: String(officer.name || '').trim() || String(officer.upc || id),
-    rank: String(officer.rank || '').trim(),
+    rank: shortRank(officer.rank),
+    substantiveRank: String(officer.rank || '').trim(),
     designation: DESIGNATION[role],
     station: String(officer.unit_name || officer.working_unit_id || '').trim(),
     initials: initialsOf(officer.name),
@@ -313,8 +342,8 @@ export async function unitOfficers(unitId) {
       .map(r => ({ ...r, malkhanaRole: malkhanaRoleOf(r.role) }))
       .filter(r => r.malkhanaRole)
       .map(r => ({
-        upc: String(r.upc || '').toUpperCase(), name: r.name || '', rank: r.rank || '',
-        role: r.malkhanaRole, station: r.unit_name || id,
+        upc: String(r.upc || '').toUpperCase(), name: r.name || '', rank: shortRank(r.rank),
+        substantiveRank: r.rank || '', role: r.malkhanaRole, station: r.unit_name || id,
       }));
   } catch (e) {
     if (e.hrmsUnavailable) return [];

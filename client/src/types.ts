@@ -297,7 +297,10 @@ export interface User {
   id: string;
   initials: string;
   name: string;
+  /** Short rank shown on screen and in print: HC, ASI, SI, Insp … */
   rank: string;
+  /** Full substantive rank behind `rank` (tooltip / exports). */
+  substantiveRank?: string;
   designation: string;
   station: string;
 }
