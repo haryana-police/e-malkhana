@@ -1,0 +1,357 @@
+// Read-only bridge to the HRMS / SETU database (vacancy-and-duty-management)
+// used for OFFICER IDENTITY AND LOGIN.
+//
+// WHY THIS FILE EXISTS
+//   e-Malkhana is a police-station record: the only people allowed to sign in
+//   are the Malkhana Moharrir (MM) of that station and its SHOs.  Rather than
+//   maintaining a second user list, the officer is read live from HRMS — the
+//   same way CMS creates its SHO / IO logins from HRMS.  A person who leaves,
+//   is removed or is re-posted stops matching and can no longer sign in, with
+//   no manual de-provisioning.
+//
+// WHO MAY SIGN IN
+//   persons.role = 'SHO'           -> SHO
+//   persons.role begins with 'MM'  -> MM   ("MM", "MM Staff", "MM PS SEC-65")
+//   persons.role is a Malkhana Moharrir / Moharrir designation -> MM
+//   Everyone else (IO, MHC, GD staff, constables, ERV, …) is refused with
+//   HTTP 403 and the reason names the officer's actual role.
+//
+// CREDENTIAL
+//   UPC + PIN.  The PIN is the departmental 4-digit PIN, defaulting to 1234
+//   exactly like the CMS login, overridable per officer with the JSON env
+//   E_MALKHANA_MM_PINS={"7G161W":"4821"} or globally with E_MALKHANA_PIN.
+//
+// READ-ONLY IS ENFORCED BY POSTGRES
+//   Connections open with default_transaction_read_only=on; this module only
+//   ever issues SELECTs.
+
+import pg from 'pg';
+
+const DEFAULT_HRMS_DB = process.env.HRMS_DB_NAME || 'setu_test';
+const READ_ONLY_OPTIONS = '-c default_transaction_read_only=on';
+const QUERY_TIMEOUT_MS = parseInt(process.env.HRMS_QUERY_TIMEOUT_MS, 10) || 8000;
+
+let _pool = null;
+let _poolError = null;
+let _statusCache = null;
+const _userCache = new Map();     // upc -> signed-in officer (for audit middleware)
+
+function swapDatabase(url, dbName) {
+  try {
+    const u = new URL(url);
+    u.pathname = '/' + dbName;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function hrmsUrl() {
+  const explicit = process.env.HRMS_DATABASE_URL;
+  if (explicit && explicit.trim()) return explicit.trim();
+  const own = process.env.DATABASE_URL;
+  if (!own || !own.trim()) return null;
+  return swapDatabase(own.trim(), DEFAULT_HRMS_DB);
+}
+
+function pool() {
+  if (_pool) return _pool;
+  const cs = hrmsUrl();
+  if (!cs) { _poolError = 'HRMS_DATABASE_URL (or DATABASE_URL) is not set'; return null; }
+  try {
+    _pool = new pg.Pool({
+      connectionString: cs,
+      max: parseInt(process.env.HRMS_POOL_MAX, 10) || 3,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 5000,
+      options: READ_ONLY_OPTIONS,
+      statement_timeout: QUERY_TIMEOUT_MS,
+      query_timeout: QUERY_TIMEOUT_MS,
+    });
+    _pool.on('error', e => console.error('[hrms] idle client error:', e.message));
+    _poolError = null;
+  } catch (e) {
+    _pool = null;
+    _poolError = e.message;
+  }
+  return _pool;
+}
+
+async function q(sql, params = []) {
+  const p = pool();
+  if (!p) {
+    const e = new Error(_poolError || 'HRMS database not configured');
+    e.hrmsUnavailable = true;
+    throw e;
+  }
+  try {
+    return await p.query(sql, params);
+  } catch (err) {
+    if (['25006', '42P01', '3D000', '28P01', '08006', '08001', '57P03'].includes(err.code)
+      || /ECONNREFUSED|timeout|does not exist/i.test(err.message || '')) {
+      err.hrmsUnavailable = true;
+      console.error('[hrms] unavailable:', err.message);
+    }
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------- role mapping
+
+/** HRMS role title -> 'SHO' | 'MM' | null (null = not allowed to sign in). */
+export function malkhanaRoleOf(roleTitle) {
+  const t = String(roleTitle || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  if (!t) return null;
+  if (t === 'SHO' || t === 'SHO/IC') return 'SHO';
+  // "MM", "MM Staff", "MM PS SEC-65", "MM PS PALAM VIHAR" — the token, not a
+  // substring, so "SWAT COMMANDO"/"SUMMON" never match by accident.
+  if (/^MM(\s|\/|$)/.test(t)) return 'MM';
+  if (/MALKHANA\s*MOHARRIR|^MOHARRIR/.test(t)) return 'MM';
+  return null;
+}
+
+const DESIGNATION = { SHO: 'SHO', MM: 'Malkhana Moharrir' };
+
+function initialsOf(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'MM';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function pinsFromEnv() {
+  let map = {};
+  try { map = JSON.parse(process.env.E_MALKHANA_MM_PINS || '{}') || {}; } catch { map = {}; }
+  return map;
+}
+
+function expectedPin(upc) {
+  const map = pinsFromEnv();
+  const key = Object.keys(map).find(k => k.toLowerCase() === String(upc || '').toLowerCase());
+  if (key) return String(map[key]);
+  return String(process.env.E_MALKHANA_PIN || '1234');
+}
+
+// ---------------------------------------------------------------- unit scope
+// e-Malkhana is enabled for ONE district (owner ruling 2026-12-22: "sirf Panipat
+// ke SHO aur MM"). Every login is checked against the HRMS unit subtree of these
+// roots, so an MM/SHO posted anywhere else is refused even though the role fits.
+// Set E_MALKHANA_UNIT_ROOTS to a comma-separated list of unit ids to widen it.
+const SCOPE_ROOTS = String(process.env.E_MALKHANA_UNIT_ROOTS || 'panipat-district')
+  .split(',').map(s => s.trim()).filter(Boolean);
+const SCOPE_TTL_MS = 5 * 60 * 1000;
+let _scope = { at: 0, ids: null };
+
+/** Unit ids of the in-scope district (root + every child/grandchild), cached. */
+export async function allowedUnits() {
+  if (_scope.ids && Date.now() - _scope.at < SCOPE_TTL_MS) return _scope.ids;
+  const { rows } = await q(
+    `WITH RECURSIVE tree AS (
+        SELECT id FROM units WHERE id = ANY($1::text[])
+        UNION ALL
+        SELECT u.id FROM units u JOIN tree t ON u.parent_id = t.id
+     )
+     SELECT id FROM tree`, [SCOPE_ROOTS]);
+  const ids = new Set(rows.map(r => r.id));
+  _scope = { at: Date.now(), ids };
+  return ids;
+}
+
+/** Human label for the login screen, e.g. "Panipat". */
+export function scopeLabel() {
+  return SCOPE_ROOTS
+    .map(r => r.replace(/-district$/, '').replace(/^ps-/, '').replace(/-/g, ' '))
+    .map(s => s.replace(/\b\w/g, c => c.toUpperCase()))
+    .join(', ');
+}
+
+// ---------------------------------------------------------------- lookup
+
+const OFFICER_SQL = `
+  SELECT p.upc, p.name, p.rank, p.role, p.belt_no, p.working_unit_id, p.du_id, p.pu_id,
+         u.name AS unit_name,
+         COALESCE(p.mobile, '') AS mobile
+    FROM persons p
+    LEFT JOIN units u ON u.id = p.working_unit_id
+   WHERE lower(p.upc) = lower($1)
+      OR lower(coalesce(p.belt_no,'')) = lower($1)
+   ORDER BY (lower(p.upc) = lower($1)) DESC
+   LIMIT 1`;
+
+const OFFICER_BY_UNIT_SQL = `
+  SELECT p.upc, p.name, p.rank, p.role, p.belt_no, p.working_unit_id,
+         u.name AS unit_name,
+         COALESCE(p.mobile, '') AS mobile
+    FROM persons p
+    LEFT JOIN units u ON u.id = p.working_unit_id
+   WHERE lower(p.working_unit_id) = lower($1)
+     AND lower(p.name) = lower($2)
+   LIMIT 1`;
+
+async function findOfficer(loginId) {
+  const id = String(loginId || '').trim();
+  if (!id) return null;
+  const { rows } = await q(OFFICER_SQL, [id]);
+  if (rows.length) return rows[0];
+  // "UPC/name" fallback is not supported; a name alone is ambiguous state-wide,
+  // so names only resolve inside a station (used by /api/hrms/officers).
+  return null;
+}
+
+/**
+ * Authenticate an officer against HRMS.
+ * Returns { ok:true, user } | { ok:false, code, error, hint? }
+ *   code: 'not_found' | 'not_allowed' | 'bad_pin' | 'unavailable'
+ */
+export async function authenticate(loginId, password) {
+  const id = String(loginId || '').trim();
+  const pin = String(password == null ? '' : password).trim();
+  if (!id) return { ok: false, code: 'not_found', error: 'Enter your UPC / Belt number.' };
+
+  let officer;
+  try {
+    officer = await findOfficer(id);
+  } catch (e) {
+    if (e.hrmsUnavailable) {
+      return {
+        ok: false, code: 'unavailable',
+        error: 'HRMS (officer master) is not reachable right now, so officer login is unavailable.',
+        hint: 'Contact PHQ if this persists.',
+      };
+    }
+    throw e;
+  }
+  if (!officer) {
+    return {
+      ok: false, code: 'not_found',
+      error: `UPC ${id} was not found in HRMS.`,
+      hint: 'Use the officer\'s UPC (as printed on the belt card) or his Belt number.',
+    };
+  }
+
+  const role = malkhanaRoleOf(officer.role);
+  if (!role) {
+    return {
+      ok: false, code: 'not_allowed',
+      officer: { upc: officer.upc, name: officer.name, role: officer.role || '' },
+      error: `Only the Malkhana Moharrir (MM) and the SHO may sign in to e-Malkhana. `
+        + `${officer.name || id} (UPC ${officer.upc || id}) is posted here as "${officer.role || 'no role'}".`,
+    };
+  }
+
+  // ---- unit scope: this deployment serves ONE district only --------------
+  // Role alone is not enough: an MM/SHO of any other district must be refused.
+  const officerUnit = String(officer.working_unit_id || officer.du_id || officer.pu_id || '').trim();
+  let scopeIds;
+  try {
+    scopeIds = await allowedUnits();
+  } catch (e) {
+    if (e.hrmsUnavailable) {
+      return {
+        ok: false, code: 'unavailable',
+        error: 'HRMS (officer master) is not reachable right now, so officer login is unavailable.',
+      };
+    }
+    throw e;
+  }
+  if (!scopeIds.has(officerUnit)) {
+    return {
+      ok: false, code: 'unit_not_allowed',
+      officer: { upc: officer.upc, name: officer.name, role: officer.role || '', unit: officerUnit },
+      error: `e-Malkhana is enabled for ${scopeLabel()} district only. `
+        + `${officer.name || id} (UPC ${officer.upc || id}) is posted at `
+        + `${officer.unit_name || officerUnit || 'an unknown unit'}, which is outside that district.`,
+    };
+  }
+
+  const want = expectedPin(officer.upc || id);
+  if (!pin || pin !== want) {
+    return {
+      ok: false, code: 'bad_pin',
+      error: 'Wrong PIN.',
+      hint: 'The PIN is the 4-digit departmental PIN (default 1234). Ask your SHO/PHQ to set it if it fails.',
+    };
+  }
+
+  const user = {
+    id: String(officer.upc || id).toUpperCase(),
+    name: String(officer.name || '').trim() || String(officer.upc || id),
+    rank: String(officer.rank || '').trim(),
+    designation: DESIGNATION[role],
+    station: String(officer.unit_name || officer.working_unit_id || '').trim(),
+    initials: initialsOf(officer.name),
+    upc: String(officer.upc || id).toUpperCase(),
+    beltNumber: String(officer.belt_no || ''),
+    hrmsRole: role,
+    malkhanaRole: role,
+    workingUnitId: String(officer.working_unit_id || ''),
+    source: 'HRMS',
+  };
+  _userCache.set(user.id, user);
+  return { ok: true, user };
+}
+
+/** Officer resolved during this process's lifetime — used by the audit middleware. */
+export function cachedUser(id) {
+  return _userCache.get(String(id || '').trim().toUpperCase()) || null;
+}
+
+/**
+ * Officers of one station who may sign in (MM + SHO), for the login screen's
+ * station picker.  Read-only, never returns anyone else.
+ */
+export async function unitOfficers(unitId) {
+  const id = String(unitId || '').trim();
+  if (!id) return [];
+  try {
+    const { rows } = await q(
+      `SELECT p.upc, p.name, p.rank, p.role, p.belt_no, u.name AS unit_name
+         FROM persons p LEFT JOIN units u ON u.id = p.working_unit_id
+        WHERE lower(p.working_unit_id) = lower($1)
+        ORDER BY p.role NULLS LAST, p.name`, [id]);
+    return rows
+      .map(r => ({ ...r, malkhanaRole: malkhanaRoleOf(r.role) }))
+      .filter(r => r.malkhanaRole)
+      .map(r => ({
+        upc: String(r.upc || '').toUpperCase(), name: r.name || '', rank: r.rank || '',
+        role: r.malkhanaRole, station: r.unit_name || id,
+      }));
+  } catch (e) {
+    if (e.hrmsUnavailable) return [];
+    throw e;
+  }
+}
+
+/** Link health + how many MM / SHO identities HRMS would hand out. */
+export async function status() {
+  if (_statusCache && Date.now() - _statusCache.at < 60000) return _statusCache.value;
+  const configured = Boolean(hrmsUrl());
+  const value = {
+    configured, ok: false, database: DEFAULT_HRMS_DB,
+    sho: null, mm: null, scopeRoots: SCOPE_ROOTS, scopeUnits: null,
+    checkedAt: new Date().toISOString(), error: null,
+  };
+  if (configured) {
+    try {
+      // Count only identities that can actually sign in: the district scope.
+      const ids = Array.from(await allowedUnits());
+      const { rows } = await q(
+        `SELECT count(*) FILTER (WHERE upper(trim(role)) IN ('SHO','SHO/IC'))::int AS sho,
+                count(*) FILTER (WHERE upper(trim(role)) LIKE 'MM%'
+                                   OR upper(role) LIKE 'MALKHANA MOHARRIR%')::int AS mm
+           FROM persons
+          WHERE working_unit_id = ANY($1::text[])`, [ids]);
+      value.ok = true;
+      value.sho = rows[0]?.sho ?? 0;
+      value.mm = rows[0]?.mm ?? 0;
+      value.scopeRoots = SCOPE_ROOTS;
+      value.scopeUnits = ids.length;
+    } catch (e) {
+      value.error = e.message;
+    }
+  } else {
+    value.error = _poolError || 'HRMS_DATABASE_URL is not set';
+  }
+  _statusCache = { at: Date.now(), value };
+  return value;
+}

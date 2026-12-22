@@ -229,6 +229,31 @@ export interface FirMaster {
   actualSeizureDate?: string; // YYYY-MM-DD — date property was actually seized
   itemCount?: number;       // number of registered items under this FIR/DD (search hits)
   createdAt?: string;
+  // ---- provenance -------------------------------------------------------
+  // 'MALKHANA' = this register's own row; 'CMS' = read live from the CMS FIR /
+  // GD register (police station's original entry).  CMS rows are selectable but
+  // are NOT yet stored here — they are saved as fir_master on registration.
+  source?: 'MALKHANA' | 'CMS';
+  cmsId?: string | null;
+  cmsStatus?: string;       // CMS status text (Under Investigation / LOCKED / …)
+  district?: string;
+  subject?: string;         // GD entry subject
+  complainantName?: string;
+  incidentPlace?: string;
+  sections?: { act: string; sections: string }[];
+}
+
+// CMS / HRMS link health — shown in the header ("CMS: linked · 4,054 FIR").
+export interface RegisterLinkStatus {
+  configured: boolean;
+  ok: boolean;
+  database: string;
+  checkedAt: string;
+  error?: string | null;
+  firs?: number | null;
+  gds?: number | null;
+  sho?: number | null;
+  mm?: number | null;
 }
 
 // The COMMON fields + per-item type-specific (popup) values for one item.

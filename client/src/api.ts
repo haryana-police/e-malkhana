@@ -21,6 +21,7 @@ import type {
   CategoryOfItem,
   MovementType,
   Split,
+  RegisterLinkStatus,
 } from './types';
 
 const base = '/api';
@@ -138,9 +139,13 @@ export const api = {
   // Live substring search across FIR/DD numbers for the Register form
   // typeahead (single-select lookup-as-you-type). Returns candidates with
   // record type, police station and item count.
-  searchFirMaster: (q: string, limit: number = 8) => {
+  searchFirMaster: (q: string, limit: number = 8, station?: string) => {
     const p = new URLSearchParams();
     if (q.trim()) p.set('q', q.trim());
+    // The officer's station is a PREFERENCE, never a filter: CMS station names
+    // ("PS Chandni Bagh Panipat") and HRMS unit names ("PS Chandnibagh") rarely
+    // match exactly, and an empty list would hide the very FIR he needs.
+    if (station && station.trim()) p.set('station', station.trim());
     p.set('limit', String(limit));
     return get<FirMaster[]>(`/fir-master/search?${p.toString()}`);
   },
@@ -248,7 +253,35 @@ export const api = {
   },
 
   // writes
-  login:         (loginId: string, password?: string) => send<{ user: User; station: string; asOf: string }>('POST', '/login', { loginId, password }),
+  login:         (loginId: string, password?: string) => send<{ user: User; station: string; asOf: string; authSource?: string }>('POST', '/login', { loginId, password }),
+  // How this deployment lets officers in (HRMS-only MM/SHO vs demo logins too).
+  loginConfig:   () => get<{ localLoginEnabled: boolean; authSource: string; roles: string[]; pinHint: string; identityField: string; scopeLabel?: string; unitScope?: string }>('/login-config'),
+
+  // ---- CMS register link (READ-ONLY) --------------------------------------
+  // The police station's FIR + GD registers as filed in CMS. Selecting one in
+  // the registration wizard fills the FIR/DD details; nothing is written back.
+  cmsStatus:      () => get<RegisterLinkStatus>('/cms/status'),
+  cmsFirs:        (q?: string, limit = 20, station?: string) => {
+    const p = new URLSearchParams();
+    if (q && q.trim()) p.set('q', q.trim());
+    if (station && station.trim()) p.set('station', station.trim());
+    p.set('limit', String(limit));
+    return get<FirMaster[]>(`/cms/firs?${p.toString()}`);
+  },
+  cmsFir:         (firNo: string) => get<FirMaster>(`/cms/firs/${encodeURIComponent(firNo)}`),
+  cmsGds:         (q?: string, limit = 20, station?: string) => {
+    const p = new URLSearchParams();
+    if (q && q.trim()) p.set('q', q.trim());
+    if (station && station.trim()) p.set('station', station.trim());
+    p.set('limit', String(limit));
+    return get<FirMaster[]>(`/cms/gds?${p.toString()}`);
+  },
+  cmsGd:          (gdNumber: string) => get<FirMaster>(`/cms/gds/${encodeURIComponent(gdNumber)}`),
+
+  // ---- HRMS officer link (READ-ONLY) — MM + SHO only ----------------------
+  hrmsStatus:     () => get<RegisterLinkStatus>('/hrms/status'),
+  hrmsOfficers:   (unit: string) => get<{ upc: string; name: string; rank: string; role: string; station: string }[]>(`/hrms/officers?unit=${encodeURIComponent(unit)}`),
+
   createCase:    (input: NewCaseInput)   => send<CaseRow>('POST',  '/cases', input),
   updateStatus:  (id: string, status: string) => send<CaseRow>('PATCH', `/cases/${encodeURIComponent(id)}/status`, { status }),
 

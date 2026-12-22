@@ -96,6 +96,11 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
   const [firOpen, setFirOpen] = useState(false);
   const [firLoading, setFirLoading] = useState(false);
   const [firActive, setFirActive] = useState(-1);
+  // When the MM picks a number that came from the CMS register (not this
+  // malkhana's own fir_master), the exact number / station / sections are kept
+  // here and written to fir_master on registration — the CMS numbering stays
+  // untouched, so the malkhana item points at the real FIR/GD entry.
+  const [cmsPick, setCmsPick] = useState<FirMaster | null>(null);
   const firBoxRef = useRef<HTMLDivElement>(null);
   const [firDate, setFirDate] = useState(today);
   // DD-specific
@@ -167,6 +172,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
 
   function reset() {
     setStep(1); setRecordType('FIR'); setFirNo(''); setDdNo(''); setFirExists(null); setFirLoaded(false);
+    setCmsPick(null);
     setFirDate(today); setDdDate(today); setNatureOfDd(''); setNameOfDeceased(''); setReportingPerson('');
     setActualSeizureDdNo(''); setActualSeizureDate('');
     setFirHits([]); setFirOpen(false); setFirActive(-1);
@@ -182,16 +188,17 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
  // single-select, replacing the old "Lookup" button.
  useEffect(() => {
    if (!firOpen) return;
+   // Empty box is NOT "no search": on focus the MM sees the station's most
+   // recent CMS FIR / GD entries, so he picks instead of typing.
    const q = firNo.trim();
-   if (!q) { setFirHits([]); setFirActive(-1); return; }
    let cancelled = false;
    setFirLoading(true);
    const timer = setTimeout(() => {
-     api.searchFirMaster(q, 8)
+     api.searchFirMaster(q, 12, user?.station || '')
        .then(rows => { if (!cancelled) { setFirHits(rows); setFirActive(rows.length ? 0 : -1); } })
        .catch(() => { if (!cancelled) setFirHits([]); })
        .finally(() => { if (!cancelled) setFirLoading(false); });
-   }, 200);
+   }, 220);
    return () => { cancelled = true; clearTimeout(timer); };
  }, [firNo, firOpen]);
 
@@ -206,11 +213,16 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
 
  // Single-select a FIR/DD candidate: prefill the wizard exactly like the
  // old lookup did, then close the typeahead.
+ // A candidate may come from the CMS register (source 'CMS'); then the exact
+ // CMS number, police station and U/S are kept in `cmsPick` and written to
+ // fir_master when the registration is submitted.
  async function selectFir(fir: FirMaster) {
+   const isCms = fir.source === 'CMS';
    setFirNo(fir.firNo);
    setFirOpen(false);
    setFirHits([]);
    setFirLoading(false);
+   setCmsPick(isCms ? fir : null);
    setFirChecking(true); setMsg(null); setFirExists(null);
    try {
      const m = await api.firMaster(fir.firNo);
@@ -222,7 +234,13 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
      setActualSeizureDdNo(m.actualSeizureDdNo || ''); setActualSeizureDate(m.actualSeizureDate || '');
      if (!receivedBy.trim()) setReceivedBy(defaultIo(user));
      if (!seizingOfficer.trim()) setSeizingOfficer(defaultIo(user));
-     setMsg({ kind: 'ok', text: `${fir.firNo} already on file — details loaded. Review below, then click Next.` });
+     setMsg({
+       kind: 'ok',
+       text: isCms
+         ? `${fir.firNo} selected from the CMS register${fir.policeStation ? ` (${fir.policeStation})` : ''} — `
+           + `details loaded. Review below, then click Next.`
+         : `${fir.firNo} already on file — details loaded. Review below, then click Next.`,
+     });
    } catch {
      setFirExists(false); setFirLoaded(false);
      setMsg({ kind: 'ok', text: `New ${fir.firNo} — please fill the ${fir.recordType === 'DD' ? 'DD' : 'FIR'} details below.` });
@@ -398,17 +416,23 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
     const e1 = validateStep1(); const e2 = validateStep2();
     const all = [...e1, ...e2];
     if (all.length) { setErrors(all); setMsg({ kind: 'error', text: all[0] }); setStep(e1.length ? 1 : 2); return; }
-    const fullNo = firNo.trim().startsWith(prefix) ? firNo.trim() : `${prefix}${firNo.trim()}`;
+    // A CMS-selected entry keeps its own number exactly as CMS recorded it
+    // ("FIR/0076/2024", "GD-2026-12-22-020"); never re-prefix it, or the item
+    // stops matching the police station's FIR/GD register.
+    const fullNo = cmsPick
+      ? (firNo.trim() || cmsPick.firNo)
+      : (firNo.trim().startsWith(prefix) ? firNo.trim() : `${prefix}${firNo.trim()}`);
+    const firStation = (cmsPick && cmsPick.policeStation) ? cmsPick.policeStation : station;
     setBusy(true); setMsg(null); setErrors([]);
     try {
       const res = await api.createCaseBatch({
         firOrDd: fullNo,
         firNo: fullNo,
         recordType,
-        policeStation: station,            // auto from dashboard / signed-in MM
+        policeStation: firStation,         // CMS police station when the FIR came from CMS
         firDate: recordType === 'FIR' ? firDate : null,
-        usSections: null,                  // removed from form (BNS sections used instead)
-        io: defaultIo(user),               // auto from signed-in MM
+        usSections: cmsPick?.usSections || null,   // U/S from the CMS FIR, else entered as before
+        io: (cmsPick && cmsPick.io) || defaultIo(user),
         ddDate: recordType === 'DD' ? ddDate : null,
         natureOfDd: recordType === 'DD' ? natureOfDd : null,
         nameOfDeceased: recordType === 'DD' && natureOfDd === 'Unnatural Death' ? nameOfDeceased : null,
@@ -558,8 +582,8 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                         type="text"
                         inputMode="text"
                         value={firNo}
-                        onChange={e => { setFirNo(e.target.value); setFirExists(null); setFirLoaded(false); setFirOpen(true); }}
-                        onFocus={() => { if (firNo.trim()) setFirOpen(true); }}
+                        onChange={e => { setFirNo(e.target.value); setCmsPick(null); setFirExists(null); setFirLoaded(false); setFirOpen(true); }}
+                        onFocus={() => setFirOpen(true)}
                         onKeyDown={onFirKeyDown}
                         placeholder={recordType === 'DD' ? 'e.g. DD 12/2026' : 'e.g. FIR 245/2026'}
                         autoComplete="off" spellCheck={false}
@@ -568,21 +592,28 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                       {lookupPill}
                       {firOpen && (
                         <div className="fir-hits" id="fir-hits" role="listbox">
-                          {firLoading && firHits.length === 0 && <div className="fir-empty">searching…</div>}
+                          {firLoading && firHits.length === 0 && <div className="fir-empty">searching CMS + this register…</div>}
                           {!firLoading && firHits.length === 0 && firNo.trim() &&
-                            <div className="fir-empty">No matching FIR/DD for “{firNo.trim()}”.</div>}
+                            <div className="fir-empty">No matching FIR/DD for “{firNo.trim()}” — in this malkhana or the CMS register.</div>}
+                          {!firLoading && firHits.length === 0 && !firNo.trim() &&
+                            <div className="fir-empty">Type a FIR/GD number, or pick from the CMS register…</div>}
                           {firHits.map((h, i) => (
                             <div
-                              key={h.firNo}
+                              key={`${h.source || 'M'}-${h.firNo}`}
                               role="option" aria-selected={i === firActive}
                               className={`fir-opt ${i === firActive ? 'active' : ''} ${h.recordType === 'DD' ? 'is-dd' : ''}`}
                               onMouseDown={() => selectFir(h)}
                               onMouseEnter={() => setFirActive(i)}
                             >
-                              <span className="fir-opt-no">{h.firNo}</span>
+                              <span className="fir-opt-no">
+                                {h.firNo}
+                                {h.source === 'CMS' && <span className="fir-opt-cms" title="Read live from the CMS register">CMS</span>}
+                              </span>
                               <span className="fir-opt-meta">
-                                {h.recordType === 'DD' ? 'DD' : 'FIR'}
+                                {h.recordType === 'DD' ? (h.source === 'CMS' ? 'GD' : 'DD') : 'FIR'}
                                 {h.policeStation ? ` · ${h.policeStation}` : ''}
+                                {h.firDate || h.ddDate ? ` · ${h.firDate || h.ddDate}` : ''}
+                                {h.cmsStatus ? ` · ${h.cmsStatus}` : ''}
                                 {h.itemCount != null ? ` · ${h.itemCount} item(s)` : ''}
                               </span>
                             </div>

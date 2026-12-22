@@ -32,6 +32,19 @@ import {
   pool,
 } from './db.js';
 import { ensureUploadsDir, writeUpload, ensureCaseImage, UPLOADS_DIR } from './uploads.js';
+// ---- External registers (both READ-ONLY, enforced by Postgres) -------------
+// cmsLink  : the CMS (smart-CMS) FIR + GD registers — so the MM picks the real
+//            FIR/GD instead of typing a number that links to nothing.
+// hrmsLink : the HRMS/SETU officer master — so only the station's MM and SHO
+//            can sign in, exactly like CMS builds its SHO/IO logins from HRMS.
+import {
+  searchFirs as cmsSearchFirs, searchGds as cmsSearchGds,
+  getFir as cmsGetFir, getGd as cmsGetGd, status as cmsStatus, parseFirNo,
+} from './cmsLink.js';
+import {
+  authenticate as hrmsAuthenticate, cachedUser as hrmsCachedUser,
+  status as hrmsStatus, unitOfficers as hrmsUnitOfficers, scopeLabel as hrmsScopeLabel,
+} from './hrmsLink.js';
 import crypto from 'node:crypto';
 
 // Defence-in-depth: surface unhandled rejections instead of silently killing
@@ -78,7 +91,7 @@ app.use(async (req, _res, next) => {
     const name = String(req.header('x-mm-name') || '').trim();
     const db = getDb();
     let u = null;
-    if (id) u = (db.users || []).find(x => x.id.toUpperCase() === id) || null;
+    if (id) u = (db.users || []).find(x => x.id.toUpperCase() === id) || hrmsCachedUser(id) || null;
     req.mm = { id: u?.id || 'anonymous', name: u?.name || (id ? name : '—') };
     next();
   } catch (e) {
@@ -587,7 +600,11 @@ app.post('/api/login', async (req, res) => {
   const raw = String(loginId || '').trim();
   const idKey = raw.toUpperCase();
   const nameKey = raw.toLowerCase().replace(/\s+/g, ' ').trim();
-  const users = db.users || [];
+  // Local (demo / desk-created) accounts can be switched OFF for a real
+  // deployment: E_MALKHANA_LOCAL_LOGIN=off leaves HRMS as the ONLY way in, so
+  // no passwordless demo row can ever stand in for an officer.
+  const localLoginEnabled = String(process.env.E_MALKHANA_LOCAL_LOGIN || 'on').toLowerCase() !== 'off';
+  const users = localLoginEnabled ? (db.users || []) : [];
   const u = users.find(x =>
     x.id.toUpperCase() === idKey
     || (x.name || '').toLowerCase() === nameKey
@@ -595,11 +612,34 @@ app.post('/api/login', async (req, res) => {
     || (nameKey.length >= 3 && (x.name || '').toLowerCase().includes(nameKey))  // "rakesh sharma" → "SI Rakesh Sharma"
   );
   if (!u) {
-    return res.status(401).json({
-      error: 'unknown login id',
-      tried: raw,
-      suggestions: users.map(x => x.id),
-      hint: 'Use your MM Login ID (e.g. MM-001). The officer name also works.',
+    // ---- HRMS (SETU) officer sign-in — MM and SHO only --------------------
+    // This is the same shape CMS uses for its SHO/IO logins: the officer is
+    // read live from the HRMS master, so a removed/re-posted person loses
+    // access without anyone de-provisioning an account here.
+    const attempt = await hrmsAuthenticate(raw, password);
+    if (attempt.ok) {
+      const signedUser = attempt.user;
+      res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.json({
+        user: signedUser,
+        station: signedUser.station || db.meta.station,
+        asOf: formatAsOf(new Date()),
+        authSource: 'HRMS',
+      });
+      await auditMm({ mm: { id: signedUser.id, name: signedUser.name } }, 'login',
+        signedUser.id, `${signedUser.designation} signed in from HRMS (UPC ${signedUser.upc})`);
+      return;
+    }
+    const statusCode = ['not_allowed', 'unit_not_allowed'].includes(attempt.code) ? 403 : 401;
+    return res.status(statusCode).json({
+      error: attempt.error,
+      hint: attempt.hint,
+      code: attempt.code,
+      authSource: 'HRMS',
+      suggestions: attempt.code === 'unavailable' ? [] : users.map(x => x.id),
+      ...(attempt.code === 'not_allowed' ? {} : {
+        hint2: localLoginEnabled ? 'Use your MM Login ID (e.g. MM-001) or your HRMS UPC + PIN.' : undefined,
+      }),
     });
   }
   if (u.password && password !== u.password) {
@@ -608,7 +648,7 @@ app.post('/api/login', async (req, res) => {
   // strip the password before returning
   const { password: _pw, ...safe } = u;
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-  res.json({ user: safe, station: db.meta.station, asOf: formatAsOf(new Date()) });
+  res.json({ user: { ...safe, source: safe.source || 'LOCAL' }, station: db.meta.station, asOf: formatAsOf(new Date()), authSource: 'LOCAL' });
   // Audit the login (using the same request that we now know is authenticated)
   await auditMm({ mm: { id: u.id, name: u.name } }, 'login', u.id, `Malkhana Moharrir signed in`);
 });
@@ -617,6 +657,23 @@ app.get('/api/users', (_req, res) => {
   const db = getDb();
   // Never return the password field
   res.json((db.users || []).map(({ password, ...u }) => u));
+});
+
+// GET /api/login-config -> how this deployment signs officers in.
+// The sign-in screen uses it to hide the demo quick-login tiles on a real
+// (HRMS-only) deployment instead of showing buttons that are guaranteed to fail.
+app.get('/api/login-config', (_req, res) => {
+  const localLoginEnabled = String(process.env.E_MALKHANA_LOCAL_LOGIN || 'on').toLowerCase() !== 'off';
+  res.json({
+    localLoginEnabled,
+    authSource: localLoginEnabled ? 'LOCAL+HRMS' : 'HRMS',
+    roles: ['MM', 'SHO'],
+    // e-Malkhana is enabled for one district only (E_MALKHANA_UNIT_ROOTS).
+    scopeLabel: hrmsScopeLabel(),
+    unitScope: process.env.E_MALKHANA_UNIT_ROOTS || 'panipat-district',
+    pinHint: `4-digit departmental PIN (default ${process.env.E_MALKHANA_PIN || '1234'})`,
+    identityField: 'UPC / Belt No.',
+  });
 });
 
 app.get('/api/dashboard', (_req, res) => {
@@ -2438,12 +2495,50 @@ app.delete('/api/item-categories/:id', async (req, res, next) => {
 // Declared BEFORE the /:firNo(*) route so "search" is not captured as a
 // firNo param.  Returns [] (never 404) so the typeahead can render an
 // empty state.
+// Local FIR/DD rows are MERGED with the live CMS registers (FIR + GD), so the
+// MM picks the number from the same list the police station already filed.  An
+// empty q returns the most recent CMS entries, which is what the field shows on
+// focus.  `?cms=0` returns local hits only.
+function registerKeyOf(firNo) {
+  const p = parseFirNo(firNo);
+  return p ? p.key : String(firNo || '').trim().toUpperCase();
+}
+
 app.get('/api/fir-master/search', async (req, res, next) => {
   try {
     const q = String(req.query.q || '').trim();
     const limit = Math.min(parseInt(req.query.limit, 10) || 8, 25);
-    const hits = await searchFirMaster(q, limit);
-    res.json(hits);
+    const includeCms = String(req.query.cms ?? '1') !== '0';
+    const station = String(req.query.station || '').trim() || undefined;
+    const local = await searchFirMaster(q, limit);
+    let cms = [];
+    if (includeCms) {
+      const [firs, gds] = await Promise.all([
+        cmsSearchFirs(q, limit, { station }).catch(() => []),
+        cmsSearchGds(q, limit, { station }).catch(() => []),
+      ]);
+      // Interleave so a GD entry is never buried under a wall of FIRs (the
+      // recent list on focus must show both registers).
+      for (let i = 0; i < Math.max(firs.length, gds.length); i += 1) {
+        if (firs[i]) cms.push(firs[i]);
+        if (gds[i]) cms.push(gds[i]);
+      }
+    }
+    const seen = new Set();
+    const out = [];
+    for (const h of local) {
+      const k = registerKeyOf(h.firNo);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({ ...h, source: h.source || 'MALKHANA' });
+    }
+    for (const h of cms) {
+      const k = registerKeyOf(h.firNo);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(h);
+    }
+    res.json(out.slice(0, Math.max(limit, 8)));
   } catch (e) { next(e); }
 });
 
@@ -2455,8 +2550,13 @@ app.get('/api/fir-master/search', async (req, res, next) => {
 app.get('/api/fir-master/:firNo(*)', async (req, res, next) => {
   try {
     const firNo = String(req.params.firNo || '').trim();
-    const fir = await getFirMaster(firNo);
-    if (!fir) { res.status(404).json({ error: 'not found' }); return; }
+    let fir = await getFirMaster(firNo);
+    // Not registered in e-Malkhana yet? Fall back to the police station's own
+    // CMS FIR / GD record so the static details (PS, date, U/S, IO) arrive
+    // filled instead of the MM retyping them.
+    if (!fir) fir = await cmsGetFir(firNo).catch(() => null);
+    if (!fir) fir = await cmsGetGd(firNo).catch(() => null);
+    if (!fir) { res.status(404).json({ error: 'not found', source: 'NONE' }); return; }
     res.json(fir);
   } catch (e) { next(e); }
 });
@@ -2479,6 +2579,70 @@ app.post('/api/fir-master', async (req, res, next) => {
     });
     await auditMm(req, 'fir.master', firNo, `Saved FIR master for ${firNo}`);
     res.status(201).json(fir);
+  } catch (e) { next(e); }
+});
+
+// =================== API: CMS register link (READ-ONLY) ===================
+// These four routes expose the police station's own FIR / GD register from the
+// CMS database.  Nothing here writes: every CMS connection is opened with
+// default_transaction_read_only=on, so even a bug cannot alter a CMS row.
+// They are also what the register screen's FIR/DD dropdown reads.
+
+app.get('/api/cms/status', async (_req, res, next) => {
+  try { res.json(await cmsStatus()); } catch (e) { next(e); }
+});
+
+// GET /api/cms/firs?q=&limit=&station=   -> recent / matching FIR rows
+app.get('/api/cms/firs', async (req, res, next) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    const limit = Math.min(parseInt(req.query.limit, 10) || 20, 100);
+    const station = String(req.query.station || '').trim() || undefined;
+    res.json(await cmsSearchFirs(q, limit, { station }));
+  } catch (e) { next(e); }
+});
+
+// GET /api/cms/firs/FIR/0076/2024   -> one FIR with sections + status
+app.get('/api/cms/firs/:firNo(*)', async (req, res, next) => {
+  try {
+    const fir = await cmsGetFir(String(req.params.firNo || '').trim());
+    if (!fir) { res.status(404).json({ error: 'not found in CMS' }); return; }
+    res.json(fir);
+  } catch (e) { next(e); }
+});
+
+// GET /api/cms/gds?q=&limit=&station=   -> recent / matching GD (Daily Diary) rows
+app.get('/api/cms/gds', async (req, res, next) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    const limit = Math.min(parseInt(req.query.limit, 10) || 20, 100);
+    const station = String(req.query.station || '').trim() || undefined;
+    res.json(await cmsSearchGds(q, limit, { station }));
+  } catch (e) { next(e); }
+});
+
+// GET /api/cms/gds/GD-2026-12-22-020  -> one GD entry
+app.get('/api/cms/gds/:gdNumber(*)', async (req, res, next) => {
+  try {
+    const gd = await cmsGetGd(String(req.params.gdNumber || '').trim());
+    if (!gd) { res.status(404).json({ error: 'not found in CMS' }); return; }
+    res.json(gd);
+  } catch (e) { next(e); }
+});
+
+// =================== API: HRMS officer link (READ-ONLY) ===================
+// Who may sign in to this station's malkhana: its MM and its SHO, read live
+// from the HRMS officer master (same source CMS uses for its SHO/IO logins).
+
+app.get('/api/hrms/status', async (_req, res, next) => {
+  try { res.json(await hrmsStatus()); } catch (e) { next(e); }
+});
+
+// GET /api/hrms/officers?unit=ps-chandnibagh -> MM + SHO of one station
+app.get('/api/hrms/officers', async (req, res, next) => {
+  try {
+    const unit = String(req.query.unit || '').trim();
+    res.json(await hrmsUnitOfficers(unit));
   } catch (e) { next(e); }
 });
 

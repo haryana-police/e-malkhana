@@ -207,7 +207,7 @@ export function RegisterTable({
       render: (_c, i) => <td className="sno">{i + 1}</td>,
     },
     id: {
-      key: 'id', label: 'FIR / DD No.',
+      key: 'id', label: 'FIR / DD No.', className: 'col-id',
       render: (c) => {
         const hasFir = Boolean(c.firNo && c.firNo !== 'FIR' && c.firNo !== 'DD' && !c.firNo.startsWith('MK-'));
         return (
@@ -236,7 +236,7 @@ export function RegisterTable({
       key: 'usSection', label: 'Section (U/S legal section)', className: 'col-us',
       render: (c) => {
         const txt = usSectionText(c);
-        return <td className="us-section">{txt ? txt : '—'}</td>;
+        return <td className="us-section" title={txt || ''}>{txt ? txt : '—'}</td>;
       },
     },
     category: {

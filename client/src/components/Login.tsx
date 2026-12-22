@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, ApiError } from '../api';
 import type { User } from '../types';
 
@@ -31,11 +31,26 @@ const SAMPLE_IDS: Sample[] = [
 const DEMO_PASSWORD='malkhana2026';
 
 export function Login({ onLogin }: Props) {
-  const [loginId, setLoginId]   = useState('MM-001');
+  const [loginId, setLoginId]   = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy]         = useState(false);
   const [busyId, setBusyId]     = useState<string | null>(null);
   const [msg, setMsg]           = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  // How this deployment authenticates. A real station runs HRMS-only (MM + SHO
+  // with UPC + PIN), so the demo tiles must disappear instead of failing.
+  const [localLogin, setLocalLogin] = useState(true);
+  const [pinHint, setPinHint]       = useState('4-digit departmental PIN (default 1234)');
+  const [scopeLabel, setScopeLabel] = useState('Panipat');
+
+  useEffect(() => {
+    api.loginConfig()
+      .then(c => {
+        setLocalLogin(c.localLoginEnabled !== false);
+        if (c.pinHint) setPinHint(c.pinHint);
+        if (c.scopeLabel) setScopeLabel(c.scopeLabel);
+      })
+      .catch(() => { /* keep defaults */ });
+  }, []);
 
   function pickSample(s: Sample) {
     setLoginId(s.id);
@@ -54,10 +69,11 @@ export function Login({ onLogin }: Props) {
     } catch (e) {
       const err = e as ApiError;
       const detail = (err.body && err.body.error) || err.message;
+      const hint = (err.body && err.body.hint) || '';
       const suggestions: string[] = (err.body && Array.isArray(err.body.suggestions)) ? err.body.suggestions : [];
       setMsg({
         kind: 'error',
-        text: `${detail}${suggestions.length ? ` — known IDs: ${suggestions.join(', ')}` : ''}`,
+        text: `${detail}${hint ? ` ${hint}` : ''}${suggestions.length ? ` — known IDs: ${suggestions.join(', ')}` : ''}`,
       });
     } finally {
       setBusy(false);
@@ -76,56 +92,66 @@ export function Login({ onLogin }: Props) {
         <div className="login-emblem">HP</div>
         <div className="login-eyebrow">Haryana Police · Digital Records</div>
         <h1 className="login-title">e-Malkhana</h1>
-        <div className="login-sub">Malkhana Moharrir (MM) sign-in</div>
+        <div className="login-sub">Malkhana Moharrir (MM) &amp; SHO sign-in</div>
 
-        {/* =============== QUICK LOGIN =============== */}
-        <div className="login-quick-header">⚡ Quick Login — one click</div>
-        <div className="login-quick">
-          {SAMPLE_IDS.map(s => (
-            <button
-              type="button"
-              key={s.id}
-              className="login-quick-btn"
-              disabled={busy}
-              onClick={() => doLogin(s.id, DEMO_PASSWORD, 'quick')}
-            >
-              <div className="login-quick-avatar">{s.initials}</div>
-              <div className="login-quick-body">
-                <div className="login-quick-id">{s.id}</div>
-                <div className="login-quick-name">{s.name}</div>
-                <div className="login-quick-rank">{s.rank}</div>
-              </div>
-              <div className="login-quick-arrow">
-                {busyId === s.id ? '…' : '→'}
-              </div>
-            </button>
-          ))}
-        </div>
+        {localLogin && (
+          <>
+            {/* =============== QUICK LOGIN (development only) =============== */}
+            <div className="login-quick-header">⚡ Quick Login — demo accounts</div>
+            <div className="login-quick">
+              {SAMPLE_IDS.map(s => (
+                <button
+                  type="button"
+                  key={s.id}
+                  className="login-quick-btn"
+                  disabled={busy}
+                  onClick={() => doLogin(s.id, DEMO_PASSWORD, 'quick')}
+                >
+                  <div className="login-quick-avatar">{s.initials}</div>
+                  <div className="login-quick-body">
+                    <div className="login-quick-id">{s.id}</div>
+                    <div className="login-quick-name">{s.name}</div>
+                    <div className="login-quick-rank">{s.rank}</div>
+                  </div>
+                  <div className="login-quick-arrow">
+                    {busyId === s.id ? '…' : '→'}
+                  </div>
+                </button>
+              ))}
+            </div>
 
-        <div className="login-divider">— or sign in manually —</div>
+            <div className="login-divider">— or sign in manually —</div>
+          </>
+        )}
 
-        {/* =============== MANUAL LOGIN =============== */}
+        {/* =============== MANUAL LOGIN (HRMS officer) =============== */}
         <form onSubmit={submit}>
           <div className="form-grid">
             <label className="full">
-              MM Login ID
+              UPC / Belt No.
               <input
                 value={loginId}
                 onChange={e => setLoginId(e.target.value.toUpperCase())}
-                placeholder="MM-001"
+                placeholder="e.g. 7G161W"
                 autoFocus
                 required
+                autoComplete="username"
               />
             </label>
             <label className="full">
-              Password
+              PIN
               <input
                 type="password"
+                inputMode="numeric"
                 value={password}
                 onChange={e => setPassword(e.target.value)}
-                placeholder={DEMO_PASSWORD}
+                placeholder="1234"
+                autoComplete="current-password"
               />
-              <div className="login-pw-hint">Demo password: <code>{DEMO_PASSWORD}</code> (shared by MM-001 / 002 / 003)</div>
+              <div className="login-pw-hint">
+                {pinHint}. Only the <b>Malkhana Moharrir (MM)</b> and <b>SHO</b> of{' '}
+                <b>{scopeLabel} district</b> may sign in — the officer is verified live against HRMS.
+              </div>
             </label>
           </div>
 
@@ -138,32 +164,36 @@ export function Login({ onLogin }: Props) {
           </div>
         </form>
 
-        {/* =============== ACCOUNTS TABLE =============== */}
-        <div className="login-creds-header">Demo accounts (one-click sign-in above, or copy ID below)</div>
-        <table className="login-creds">
-          <thead>
-            <tr><th>Login ID</th><th>Officer</th><th></th></tr>
-          </thead>
-          <tbody>
-            {SAMPLE_IDS.map(s => (
-              <tr key={s.id}>
-                <td><b>{s.id}</b></td>
-                <td>{s.name}</td>
-                <td>
-                  <button
-                    type="button"
-                    className="btn ghost xsmall"
-                    onClick={() => pickSample(s)}
-                    title="Copy this ID into the sign-in form"
-                  >fill</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {/* =============== ACCOUNTS TABLE (development only) =============== */}
+        {localLogin && (
+          <>
+            <div className="login-creds-header">Demo accounts (one-click sign-in above, or copy ID below)</div>
+            <table className="login-creds">
+              <thead>
+                <tr><th>Login ID</th><th>Officer</th><th></th></tr>
+              </thead>
+              <tbody>
+                {SAMPLE_IDS.map(s => (
+                  <tr key={s.id}>
+                    <td><b>{s.id}</b></td>
+                    <td>{s.name}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn ghost xsmall"
+                        onClick={() => pickSample(s)}
+                        title="Copy this ID into the sign-in form"
+                      >fill</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
 
         <div className="login-foot">
-          PS Sector-5, Panchkula &nbsp;·&nbsp; {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+          Officers from HRMS &nbsp;·&nbsp; FIR / GD registers from CMS &nbsp;·&nbsp; {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
         </div>
       </div>
     </div>
