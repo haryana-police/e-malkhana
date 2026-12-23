@@ -105,7 +105,9 @@ export function malkhanaRoleOf(roleTitle) {
   if (t === 'SHO' || t === 'SHO/IC') return 'SHO';
   // Several districts title the station in-charge "Incharge" instead of "SHO"
   // (Panipat stores its unit in-charges that way). Same authority, same gate.
-  if (/^INCHARGE/.test(t) || /INCHARGE/.test(t)) return 'SHO';
+  // NOTE: plain string tests — a \b regex written through a Python heredoc
+  // landed a literal backspace byte and never matched at runtime.
+  if (t === 'INCHARGE' || t.startsWith('INCHARGE ') || t.endsWith(' INCHARGE')) return 'SHO';
   // "MM", "MM Staff", "MM PS SEC-65", "MM PS PALAM VIHAR" — the token, not a
   // substring, so "SWAT COMMANDO"/"SUMMON" never match by accident.
   if (/^MM(\s|\/|$)/.test(t)) return 'MM';
@@ -381,7 +383,8 @@ export async function status() {
       // Count only identities that can actually sign in: the district scope.
       const ids = Array.from(await allowedUnits());
       const { rows } = await q(
-        `SELECT count(*) FILTER (WHERE upper(trim(role)) IN ('SHO','SHO/IC'))::int AS sho,
+        `SELECT count(*) FILTER (WHERE upper(trim(role)) IN ('SHO','SHO/IC')
+                                    OR upper(trim(role)) LIKE 'INCHARGE%')::int AS sho,
                 count(*) FILTER (WHERE upper(trim(role)) LIKE 'MM%'
                                    OR upper(role) LIKE 'MALKHANA MOHARRIR%')::int AS mm
            FROM persons
