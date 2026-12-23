@@ -30,8 +30,13 @@ const base = '/api';
 // every write request automatically carries an X-MM-Id header for the audit
 // log.  Defaults to "anonymous" when no one is signed in.
 let currentMmId: string = 'anonymous';
-export function setCurrentMm(id: string) { currentMmId = (id || 'anonymous').toUpperCase(); }
+let currentMmStation: string = '';
+export function setCurrentMm(id: string, station: string = '') {
+  currentMmId = (id || 'anonymous').toUpperCase();
+  currentMmStation = String(station || '').trim();
+}
 export function getCurrentMm() { return currentMmId; }
+export function getCurrentMmStation() { return currentMmStation; }
 
 // Cold-start retry: a fresh Vercel function instance can take 1-3s to
 // load the Postgres mirror (boot IIFE + Neon HTTP roundtrip).  During that
@@ -61,7 +66,7 @@ async function get<T>(path: string): Promise<T> {
   const MAX_RETRIES = 3;
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(`${base}${path}`, {
-      headers: { 'X-MM-Id': currentMmId, 'X-MM-Name': currentMmId },
+      headers: { 'X-MM-Id': currentMmId, 'X-MM-Name': currentMmId, 'X-MM-Station': currentMmStation },
     });
     if (!res.ok) {
       const text = await res.text().catch(() => '');
@@ -139,13 +144,11 @@ export const api = {
   // Live substring search across FIR/DD numbers for the Register form
   // typeahead (single-select lookup-as-you-type). Returns candidates with
   // record type, police station and item count.
-  searchFirMaster: (q: string, limit: number = 8, station?: string) => {
+  searchFirMaster: (q: string, limit: number = 8, station?: string, type?: 'FIR' | 'DD') => {
     const p = new URLSearchParams();
     if (q.trim()) p.set('q', q.trim());
-    // The officer's station is a PREFERENCE, never a filter: CMS station names
-    // ("PS Chandni Bagh Panipat") and HRMS unit names ("PS Chandnibagh") rarely
-    // match exactly, and an empty list would hide the very FIR he needs.
     if (station && station.trim()) p.set('station', station.trim());
+    if (type) p.set('type', type);
     p.set('limit', String(limit));
     return get<FirMaster[]>(`/fir-master/search?${p.toString()}`);
   },

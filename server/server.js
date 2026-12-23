@@ -676,30 +676,88 @@ app.get('/api/login-config', (_req, res) => {
   });
 });
 
-app.get('/api/dashboard', (_req, res) => {
+// Data-scoping helpers:
+//   - DEV-ADMIN owns all demo data (`ownerStation === 'DEV-SANDBOX'`).
+//   - Every real Panipat SHO & MM sees ONLY their own station's data (clean
+//     empty state until they register real items — demo data never leaks).
+function reqOwnerScope(req) {
+  const id = String(req?.headers?.['x-mm-id'] || '').trim().toUpperCase();
+  const station = String(req?.headers?.['x-mm-station'] || '').trim();
+  const isDevAdmin = id === 'DEV-ADMIN';
+  return { isDevAdmin, station: isDevAdmin ? 'DEV-SANDBOX' : station };
+}
+
+function visibleCaseToReq(c, req) {
+  if (!req) return true;
+  const { isDevAdmin, station } = reqOwnerScope(req);
+  const owner = String(c?.ownerStation || '').trim();
+  if (isDevAdmin) return owner === 'DEV-SANDBOX' || owner === '';
+  if (owner === 'DEV-SANDBOX') return false;
+  if (!station) return owner === '';
+  return owner.toLowerCase() === station.toLowerCase();
+}
+
+app.get('/api/dashboard', (req, res) => {
   const db = getDb();
-  // Only return ACTIVE sections — the sidebar shouldn't show deactivated
-  // rows, and the manager modal fetches `/api/sections?active=all` for the
-  // full list.  Counts (per-section) are still meaningful because the
-  // rebuild pass accounts for cases on deactivated sections too.
-  const activeSections = (db.sections || []).filter(s => s.active !== false);
+  const scopedCases = allCases().filter(c => visibleCaseToReq(c, req));
+  const scopedIds = new Set(scopedCases.map(c => c.id));
+  const isDevAdmin = reqOwnerScope(req).isDevAdmin;
+
+  const countsBySec = new Map();
+  for (const c of scopedCases) {
+    const letter = String(c.section || '').replace(/^PART\s+/i, '').trim();
+    if (letter) countsBySec.set(letter, (countsBySec.get(letter) || 0) + 1);
+  }
+  const activeSections = (db.sections || [])
+    .filter(s => s.active !== false)
+    .map(s => ({ ...s, count: countsBySec.get(String(s.letter || '').replace(/^PART\s+/i, '').trim()) || 0 }));
+
+  const stats = {
+    totalProperty:   scopedCases.length,
+    pendingDisposal: scopedCases.filter(c => c.status !== 'Disposed').length,
+    expertPending:   scopedCases.filter(c => c.status === 'Expert Opinion Pending').length,
+    withFSL:         scopedCases.filter(c => c.status === 'With FSL').length,
+    transfers:       scopedCases.filter(c => c.status === 'Transfer').length,
+  };
+  const scopedMovements = [...(db.movements || [])]
+    .filter(m => scopedIds.has(m.caseId))
+    .sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')))
+    .slice(0, 8)
+    .map(m => {
+      const c = scopedCases.find(x => x.id === m.caseId);
+      const from = m.fromLocation === '—' ? 'New' : m.fromLocation;
+      return {
+        fir: c?.firNo || m.caseId,
+        item: c?.itemType || '—',
+        movement: `${from} → ${m.toLocation}`,
+        by: m.movedBy || '—',
+        time: m.timestamp,
+      };
+    });
+  const scopedAlerts = isDevAdmin
+    ? getAlertIssues().slice(0, 3)
+    : getAlertIssues().filter(a => a.caseId && scopedIds.has(a.caseId)).slice(0, 3);
+
   res.json({
     officer: db.officer,
     racks: activeSections,
-    stats: dashboardStats(),
-    recentMovements: recentMovements(),
-    priorityAlerts: getAlertIssues().slice(0, 3),
+    stats,
+    recentMovements: scopedMovements,
+    priorityAlerts: scopedAlerts,
   });
 });
 
-app.get('/api/cases', (_req, res) => {
-  res.json(allCases());
+app.get('/api/cases', (req, res) => {
+  res.json(allCases().filter(c => visibleCaseToReq(c, req)));
 });
 
 app.get('/api/cases/:id', (req, res, next) => {
   try {
     const db = getDb();
     const row = findOrThrow(req.params.id);
+    if (!visibleCaseToReq(row, req)) {
+      return res.status(404).json({ error: 'not found' });
+    }
     res.json(decorateCaseRow(withFreshSectionName(row, db), db));
   }
   catch (e) { next(e); }
@@ -813,6 +871,7 @@ async function createOneCase(req, body) {
   const newCase = {
     id,
     firNo: cleanFir,
+    ownerStation: reqOwnerScope(req).station,
     itemType:   itemTypeName || body.itemType || '',
     itemSub:    body.itemSub || '',
     section:    section ? `PART ${section.letter}` : '',
@@ -2509,16 +2568,19 @@ app.get('/api/fir-master/search', async (req, res, next) => {
     const q = String(req.query.q || '').trim();
     const limit = Math.min(parseInt(req.query.limit, 10) || 8, 25);
     const includeCms = String(req.query.cms ?? '1') !== '0';
-    const station = String(req.query.station || '').trim() || undefined;
-    const local = await searchFirMaster(q, limit);
+    const station = String(req.query.station || req.headers['x-mm-station'] || '').trim() || undefined;
+    const typeFilter = String(req.query.type || '').trim().toUpperCase(); // 'FIR' | 'DD' | '' (both)
+    const rawLocal = await searchFirMaster(q, limit);
+    const local = typeFilter === 'FIR' || typeFilter === 'DD'
+      ? rawLocal.filter(h => (h.recordType || 'FIR') === typeFilter)
+      : rawLocal;
     let cms = [];
     if (includeCms) {
       const [firs, gds] = await Promise.all([
-        cmsSearchFirs(q, limit, { station }).catch(() => []),
-        cmsSearchGds(q, limit, { station }).catch(() => []),
+        typeFilter === 'DD' ? Promise.resolve([]) : cmsSearchFirs(q, limit, { station }).catch(() => []),
+        typeFilter === 'FIR' ? Promise.resolve([]) : cmsSearchGds(q, limit, { station }).catch(() => []),
       ]);
-      // Interleave so a GD entry is never buried under a wall of FIRs (the
-      // recent list on focus must show both registers).
+      // Interleave only when no explicit type filter is requested.
       for (let i = 0; i < Math.max(firs.length, gds.length); i += 1) {
         if (firs[i]) cms.push(firs[i]);
         if (gds[i]) cms.push(gds[i]);
@@ -2597,7 +2659,7 @@ app.get('/api/cms/firs', async (req, res, next) => {
   try {
     const q = String(req.query.q || '').trim();
     const limit = Math.min(parseInt(req.query.limit, 10) || 20, 100);
-    const station = String(req.query.station || '').trim() || undefined;
+    const station = String(req.query.station || req.headers['x-mm-station'] || '').trim() || undefined;
     res.json(await cmsSearchFirs(q, limit, { station }));
   } catch (e) { next(e); }
 });
@@ -2616,7 +2678,7 @@ app.get('/api/cms/gds', async (req, res, next) => {
   try {
     const q = String(req.query.q || '').trim();
     const limit = Math.min(parseInt(req.query.limit, 10) || 20, 100);
-    const station = String(req.query.station || '').trim() || undefined;
+    const station = String(req.query.station || req.headers['x-mm-station'] || '').trim() || undefined;
     res.json(await cmsSearchGds(q, limit, { station }));
   } catch (e) { next(e); }
 });
@@ -3000,8 +3062,11 @@ app.get('/api/audit', (req, res) => {
 
 // =================== API: alerts ===================
 
-app.get('/api/alerts', (_req, res) => {
-  res.json(getAlertIssues());
+app.get('/api/alerts', (req, res) => {
+  const { isDevAdmin } = reqOwnerScope(req);
+  if (isDevAdmin) return res.json(getAlertIssues());
+  const scopedIds = new Set(allCases().filter(c => visibleCaseToReq(c, req)).map(c => c.id));
+  res.json(getAlertIssues().filter(a => a.caseId && scopedIds.has(a.caseId)));
 });
 
 app.get('/api/alerts/config', (_req, res) => {
@@ -3082,9 +3147,18 @@ app.patch('/api/alerts/config', async (req, res, next) => {
 // =================== API: Inspection register ===================
 
 // GET /api/inspections  -> all inspection reports (latest first).
-app.get('/api/inspections', async (_req, res, next) => {
+app.get('/api/inspections', async (req, res, next) => {
   try {
-    res.json(await getInspections());
+    const rows = await getInspections();
+    const { isDevAdmin, station } = reqOwnerScope(req);
+    const filtered = rows.filter((r) => {
+      const owner = String(r.owner_station || r.ownerStation || '').trim();
+      if (isDevAdmin) return owner === 'DEV-SANDBOX' || owner === '';
+      if (owner === 'DEV-SANDBOX') return false;
+      if (!station) return owner === '';
+      return owner.toLowerCase() === station.toLowerCase();
+    });
+    res.json(filtered);
   } catch (e) { next(e); }
 });
 

@@ -20,15 +20,15 @@ interface Sample {
 // production deployments must override per-user via the MM_USERS env var
 // or by editing server/data/db.json after first run.
 const SAMPLE_IDS: Sample[] = [
-  { id: 'MM-001', name: 'SI Rakesh Sharma',  rank: 'Sub-Inspector',      initials: 'RS' },
-  { id: 'MM-002', name: 'HC Vinod Kumar',    rank: 'Head Constable',     initials: 'VK' },
-  { id: 'MM-003', name: 'ASI Sunita Devi',   rank: 'Asst Sub-Inspector', initials: 'SD' },
+  { id: '5I4LHG',    name: 'REKHA',           rank: 'SHO · PS Chandnibagh',                        initials: 'RK' },
+  { id: '3F4L11',    name: 'BIJENDER SINGH',  rank: 'MM · PS Chandnibagh',                         initials: 'BS' },
+  { id: 'EFAYF2',    name: 'AJAY KUMAR',      rank: 'SHO · PS Cyber Crime Police Station Panipat', initials: 'AK' },
+  { id: 'HHBHJ9',    name: 'ROBIN NAIN',      rank: 'SHO · PS Industrial Sector 29 Panipat',       initials: 'RN' },
+  { id: 'AH0BSF',    name: 'VINOD KUMAR',     rank: 'MM · PS Industrial Sector 29 Panipat',        initials: 'VK' },
+  { id: 'DEV-ADMIN', name: 'Developer Admin', rank: 'DEV · Demo Data Sandbox (All Demo)',          initials: 'DA' },
 ];
 
-// MUST match the DEMO_PW in server/store.js.  Kept in sync by convention;
-// both ends of the demo depend on it.  This is the password the user types
-// in the form, and the value the quick-login buttons send to /api/login.
-const DEMO_PASSWORD='malkhana2026';
+const DEMO_PASSWORD = '1234';
 
 export function Login({ onLogin }: Props) {
   const [loginId, setLoginId]   = useState('');
@@ -97,7 +97,7 @@ export function Login({ onLogin }: Props) {
         {localLogin && (
           <>
             {/* =============== QUICK LOGIN (development only) =============== */}
-            <div className="login-quick-header">⚡ Quick Login — demo accounts</div>
+            <div className="login-quick-header">⚡ Quick Login — Chandnibagh · Cyber · Sec-29 · Dev Admin</div>
             <div className="login-quick">
               {SAMPLE_IDS.map(s => (
                 <button

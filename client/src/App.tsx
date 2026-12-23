@@ -95,7 +95,7 @@ export default function App() {
       if (raw) {
         const u = JSON.parse(raw);
         setUser(u);
-        setCurrentMm(u.id);
+        setCurrentMm(u.id, u.station || '');
       }
     } catch { /* ignore */ }
     setAuthChecked(true);
@@ -103,7 +103,7 @@ export default function App() {
 
   function handleLogin(u: User) {
     setUser(u);
-    setCurrentMm(u.id);
+    setCurrentMm(u.id, u.station || '');
     localStorage.setItem(STORAGE_KEY, JSON.stringify(u));
     // Force the [user, reloadKey] effect to re-run even when `u` is the
     // same object reference as the previously stored user (logout → login
@@ -281,7 +281,7 @@ export default function App() {
 
   function handleLogout() {
     setUser(null);
-    setCurrentMm('anonymous');
+    setCurrentMm('anonymous', '');
     localStorage.removeItem(STORAGE_KEY);
     // Reset the in-memory snapshot so a re-login as the SAME user still
     // gets fresh data (the [user, reloadKey] effect would otherwise see the

@@ -4,7 +4,7 @@ import type { RackItem, BnsSection, User, FirMaster, CategoryOfItem, CategoryFie
 import { classifyNdps, getCategory, ITEM_CATEGORIES, type CategoryField } from '../categories';
 import { CameraCaptureModal } from './CameraCaptureModal';
 import {
-  ACTS, searchLegalSections, lsKey, lsDisplay,
+  ACTS, LEGAL_SECTIONS, searchLegalSections, lsKey, lsDisplay,
   type LegalSection,
 } from '../legalActs';
 
@@ -13,6 +13,8 @@ interface PickedLegalSection {
   actCode: string;
   sectionNo: string;
   title: string;
+  /** True when auto-filled from a smart-CMS FIR (cannot be edited or deleted). */
+  locked?: boolean;
 }
 
 // Local lookup over the DB-loaded category list (replaces static getCategory).
@@ -102,15 +104,29 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
   // untouched, so the malkhana item points at the real FIR/GD entry.
   const [cmsPick, setCmsPick] = useState<FirMaster | null>(null);
   const firBoxRef = useRef<HTMLDivElement>(null);
-  const [firDate, setFirDate] = useState(today);
+  const [firDate, setFirDate] = useState('');
+  const [firTime, setFirTime] = useState('');
+  const [firDateLocked, setFirDateLocked] = useState(false);
   // DD-specific
-  const [ddDate, setDdDate] = useState(today);
+  const [ddDate, setDdDate] = useState('');
+  const [ddTime, setDdTime] = useState('');
+  const [ddDateLocked, setDdDateLocked] = useState(false);
   const [natureOfDd, setNatureOfDd] = useState('');
   const [nameOfDeceased, setNameOfDeceased] = useState('');
   const [reportingPerson, setReportingPerson] = useState('');
   // Actual seizure details — the DD under which the property was ACTUALLY seized
   const [actualSeizureDdNo, setActualSeizureDdNo] = useState('');
   const [actualSeizureDate, setActualSeizureDate] = useState('');
+  const [actualSeizureTime, setActualSeizureTime] = useState('');
+  const [actualSeizureLocked, setActualSeizureLocked] = useState(false);
+  // Preview modal before selecting an FIR or DD/GD record
+  const [previewRecord, setPreviewRecord] = useState<FirMaster | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<'main' | 'seizure'>('main');
+  // Live CMS GD dropdown on DD No. (Seizure)
+  const [gdHits, setGdHits] = useState<FirMaster[]>([]);
+  const [gdOpen, setGdOpen] = useState(false);
+  const [gdLoading, setGdLoading] = useState(false);
+  const gdBoxRef = useRef<HTMLDivElement>(null);
 
   // ---------- Legal sections (multi, any Act) ----------
   // Replaces the old BNS-only picker.  Each picked entry is {actCode,
@@ -173,9 +189,10 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
   function reset() {
     setStep(1); setRecordType('FIR'); setFirNo(''); setDdNo(''); setFirExists(null); setFirLoaded(false);
     setCmsPick(null);
-    setFirDate(today); setDdDate(today); setNatureOfDd(''); setNameOfDeceased(''); setReportingPerson('');
-    setActualSeizureDdNo(''); setActualSeizureDate('');
-    setFirHits([]); setFirOpen(false); setFirActive(-1);
+    setFirDate(''); setFirTime(''); setFirDateLocked(false); setDdDate(''); setDdTime(''); setDdDateLocked(false); setNatureOfDd(''); setNameOfDeceased(''); setReportingPerson('');
+    setActualSeizureDdNo(''); setActualSeizureDate(''); setActualSeizureTime(''); setActualSeizureLocked(false);
+    setFirHits([]); setFirOpen(false); setFirActive(-1); setPreviewRecord(null);
+    setGdHits([]); setGdOpen(false);
     setLegalAct(''); setLegalQuery(''); setLegalSections([]);
     setReceivedBy('');
     setSeizingOfficer('');
@@ -194,13 +211,13 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
    let cancelled = false;
    setFirLoading(true);
    const timer = setTimeout(() => {
-     api.searchFirMaster(q, 12, user?.station || '')
+     api.searchFirMaster(q, 12, user?.station || '', recordType)
        .then(rows => { if (!cancelled) { setFirHits(rows); setFirActive(rows.length ? 0 : -1); } })
        .catch(() => { if (!cancelled) setFirHits([]); })
        .finally(() => { if (!cancelled) setFirLoading(false); });
    }, 220);
    return () => { cancelled = true; clearTimeout(timer); };
- }, [firNo, firOpen]);
+ }, [firNo, firOpen, recordType, user?.station]);
 
  useEffect(() => {
    if (!firOpen) return;
@@ -211,11 +228,122 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
    return () => document.removeEventListener('mousedown', onDocClick);
  }, [firOpen]);
 
+ useEffect(() => {
+   if (!gdOpen) return;
+   const q = actualSeizureDdNo.trim();
+   let cancelled = false;
+   setGdLoading(true);
+   const timer = setTimeout(() => {
+     api.searchFirMaster(q, 12, user?.station || '', 'DD')
+       .then(rows => { if (!cancelled) setGdHits(rows); })
+       .catch(() => { if (!cancelled) setGdHits([]); })
+       .finally(() => { if (!cancelled) setGdLoading(false); });
+   }, 220);
+   return () => { cancelled = true; clearTimeout(timer); };
+ }, [actualSeizureDdNo, gdOpen, user?.station]);
+
+ useEffect(() => {
+   if (!gdOpen) return;
+   function onDocClick(e: MouseEvent) {
+     if (gdBoxRef.current && !gdBoxRef.current.contains(e.target as Node)) setGdOpen(false);
+   }
+   document.addEventListener('mousedown', onDocClick);
+   return () => document.removeEventListener('mousedown', onDocClick);
+ }, [gdOpen]);
+
  // Single-select a FIR/DD candidate: prefill the wizard exactly like the
  // old lookup did, then close the typeahead.
  // A candidate may come from the CMS register (source 'CMS'); then the exact
  // CMS number, police station and U/S are kept in `cmsPick` and written to
  // fir_master when the registration is submitted.
+ function resolveCmsActCode(rawAct: string): string {
+   const s = String(rawAct || '').trim();
+   if (!s) return 'BNS';
+   const paren = s.match(/\(([A-Za-z0-9\s/-]{2,12})\)/);
+   if (paren) {
+     const code = paren[1].trim().toUpperCase().replace(/\s+/g, '');
+     const match = ACTS.find(a => a.code.toUpperCase() === code || a.code.toUpperCase().replace(/\s+/g, '') === code);
+     if (match) return match.code;
+     return paren[1].trim().toUpperCase();
+   }
+   const up = s.toUpperCase();
+   if (up.includes('NYAYA SANHITA') || /\bBNS\b/.test(up)) return 'BNS';
+   if (up.includes('PENAL CODE') || /\bIPC\b/.test(up)) return 'IPC';
+   if (up.includes('NARCOTIC') || /\bNDPS\b/.test(up)) return 'NDPS';
+   if (up.includes('ARMS ACT')) return 'ARMS';
+   if (up.includes('EXCISE')) return 'EXCISE';
+   if (up.includes('INFORMATION TECHNOLOGY') || /\bIT ACT\b/.test(up)) return 'IT';
+   if (up.includes('POCSO')) return 'POCSO';
+   if (up.includes('GAMBLING')) return 'GAMBLING';
+   return s.split(/\s+/)[0].toUpperCase();
+ }
+
+ function parseCmsLegalSections(fir: FirMaster): PickedLegalSection[] {
+   const picked: PickedLegalSection[] = [];
+   const seen = new Set<string>();
+   const push = (actCode: string, secNo: string) => {
+     const code = actCode.trim().toUpperCase();
+     const sec = secNo.trim();
+     if (!code || !sec) return;
+     const key = `${code}:${sec.toUpperCase()}`;
+     if (seen.has(key)) return;
+     seen.add(key);
+     const baseSec = sec.replace(/\(.+$/, '').trim();
+     const hit = LEGAL_SECTIONS.find(r => r.actCode.toUpperCase() === code && (r.sectionNo.toUpperCase() === sec.toUpperCase() || r.sectionNo.toUpperCase() === baseSec.toUpperCase()));
+     picked.push({ actCode: hit?.actCode || code, sectionNo: sec, title: hit?.title || '', locked: true });
+   };
+   if (Array.isArray(fir.sections) && fir.sections.length) {
+     for (const entry of fir.sections) {
+       const actCode = resolveCmsActCode(entry.act || '');
+       for (const part of String(entry.sections || '').split(/[,;]+/)) {
+         const cleaned = part.trim();
+         if (cleaned) push(actCode, cleaned);
+       }
+     }
+   }
+   return picked;
+ }
+
+ function toIsoDate(raw?: string): string {
+   const s = String(raw || '').trim();
+   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+   const m = s.match(/^(\d{2})[-/](\d{2})[-/](\d{4})/);
+   return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+ }
+
+ function applySeizureGdSelection(g: FirMaster) {
+   setActualSeizureDdNo(g.firNo);
+   const isoGd = toIsoDate(g.ddDate || g.firDate);
+   if (isoGd) { setActualSeizureDate(isoGd); setActualSeizureLocked(true); }
+   setActualSeizureTime(g.gdTime || '');
+   const parsedGdSections = parseCmsLegalSections(g);
+   if (parsedGdSections.length) setLegalSections(parsedGdSections);
+   if (g.linkedFirNo) {
+     setRecordType('FIR');
+     setFirNo(g.linkedFirNo);
+     setFirExists(true);
+     setFirLoaded(true);
+     setCmsPick({ ...g, firNo: g.linkedFirNo, recordType: 'FIR' });
+     const isoLinkedFir = toIsoDate(g.linkedFirDate || g.firDate);
+     if (isoLinkedFir) {
+       setFirDate(isoLinkedFir);
+       setFirDateLocked(true);
+     }
+     setFirTime(g.firTime || '');
+     if (!receivedBy.trim()) setReceivedBy(defaultIo(user));
+     if (!seizingOfficer.trim()) setSeizingOfficer(defaultIo(user));
+     setMsg({
+       kind: 'ok',
+       text: `GD ${g.firNo} selected — linked ${g.linkedFirNo} auto-filled with Date, Time${parsedGdSections.length ? ` & ${parsedGdSections.length} locked section(s)` : ''}.`,
+     });
+   } else if (!firNo.trim()) {
+     setFirDate('');
+     setFirTime('');
+     setFirDateLocked(false);
+   }
+   setGdOpen(false);
+ }
+
  async function selectFir(fir: FirMaster) {
    const isCms = fir.source === 'CMS';
    setFirNo(fir.firNo);
@@ -223,13 +351,51 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
    setFirHits([]);
    setFirLoading(false);
    setCmsPick(isCms ? fir : null);
+   if (isCms) {
+     setFirExists(true);
+     setFirLoaded(true);
+     setRecordType(fir.recordType || recordType);
+     const isoFir = toIsoDate(fir.firDate || fir.ddDate);
+     if (isoFir) {
+       setFirDate(isoFir);
+       setDdDate(isoFir);
+       setFirDateLocked(true);
+       setDdDateLocked(true);
+     } else {
+       setFirDateLocked(false);
+       setDdDateLocked(false);
+     }
+     setFirTime(fir.firTime || '');
+     setDdTime(fir.gdTime || '');
+     if (fir.gdNumber) setActualSeizureDdNo(fir.gdNumber);
+     const isoGd = toIsoDate(fir.gdDate);
+     if (isoGd) {
+       setActualSeizureDate(isoGd);
+       setActualSeizureTime(fir.gdTime || '');
+       setActualSeizureLocked(true);
+     } else {
+       setActualSeizureTime(fir.gdTime || '');
+       setActualSeizureLocked(false);
+     }
+     const parsed = parseCmsLegalSections(fir);
+     if (parsed.length) setLegalSections(parsed);
+     if (!receivedBy.trim()) setReceivedBy(defaultIo(user));
+     if (!seizingOfficer.trim()) setSeizingOfficer(defaultIo(user));
+     setMsg({
+       kind: 'ok',
+       text: `${fir.firNo} selected from CMS (${fir.policeStation || '—'})${parsed.length ? ` — ${parsed.length} legal section(s) locked` : ''}. Review below, then click Next.`,
+     });
+     return;
+   }
+   setFirDateLocked(false);
+   setDdDateLocked(false);
    setFirChecking(true); setMsg(null); setFirExists(null);
    try {
      const m = await api.firMaster(fir.firNo);
      setFirExists(true); setFirLoaded(true);
      setRecordType(m.recordType || fir.recordType || recordType);
-     setFirDate(m.firDate || today);
-     setDdDate(m.ddDate || today); setNatureOfDd(m.natureOfDd || '');
+     setFirDate(m.firDate || '');
+     setDdDate(m.ddDate || ''); setNatureOfDd(m.natureOfDd || '');
      setNameOfDeceased(m.nameOfDeceased || ''); setReportingPerson(m.reportingPerson || '');
      setActualSeizureDdNo(m.actualSeizureDdNo || ''); setActualSeizureDate(m.actualSeizureDate || '');
      if (!receivedBy.trim()) setReceivedBy(defaultIo(user));
@@ -267,8 +433,8 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
       const fir = await api.firMaster(full);
       setFirExists(true); setFirLoaded(true);
       setRecordType(fir.recordType || recordType);
-      setFirDate(fir.firDate || today);
-      setDdDate(fir.ddDate || today); setNatureOfDd(fir.natureOfDd || '');
+      setFirDate(fir.firDate || '');
+      setDdDate(fir.ddDate || ''); setNatureOfDd(fir.natureOfDd || '');
       setNameOfDeceased(fir.nameOfDeceased || ''); setReportingPerson(fir.reportingPerson || '');
       setActualSeizureDdNo(fir.actualSeizureDdNo || ''); setActualSeizureDate(fir.actualSeizureDate || '');
       // The FIR's static details are now loaded — default the Malkhana
@@ -294,7 +460,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
     setLegalQuery(''); setLegalOpen(true); setLegalActive(-1);
   }
   function removeLegal(act: string, sec: string) {
-    setLegalSections(prev => prev.filter(x => !(x.actCode === act && x.sectionNo === sec)));
+    setLegalSections(prev => prev.filter(x => x.locked || !(x.actCode === act && x.sectionNo === sec)));
   }
   function onLegalKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === 'ArrowDown') { e.preventDefault(); setLegalOpen(true); setLegalActive(i => Math.min(i + 1, legalHits.length - 1)); }
@@ -430,10 +596,10 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
         firNo: fullNo,
         recordType,
         policeStation: firStation,         // CMS police station when the FIR came from CMS
-        firDate: recordType === 'FIR' ? firDate : null,
+        firDate: recordType === 'FIR' ? (firDate || null) : null,
         usSections: cmsPick?.usSections || null,   // U/S from the CMS FIR, else entered as before
         io: (cmsPick && cmsPick.io) || defaultIo(user),
-        ddDate: recordType === 'DD' ? ddDate : null,
+        ddDate: recordType === 'DD' ? (ddDate || null) : null,
         natureOfDd: recordType === 'DD' ? natureOfDd : null,
         nameOfDeceased: recordType === 'DD' && natureOfDd === 'Unnatural Death' ? nameOfDeceased : null,
         reportingPerson: recordType === 'DD' && (natureOfDd === 'Lost Property' || natureOfDd === 'Other') ? reportingPerson : null,
@@ -582,7 +748,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                         type="text"
                         inputMode="text"
                         value={firNo}
-                        onChange={e => { setFirNo(e.target.value); setCmsPick(null); setFirExists(null); setFirLoaded(false); setFirOpen(true); }}
+                        onChange={e => { setFirNo(e.target.value); setCmsPick(null); setFirExists(null); setFirLoaded(false); setFirOpen(true); setFirDateLocked(false); setDdDateLocked(false); if (legalSections.some(s => s.locked)) setLegalSections([]); }}
                         onFocus={() => setFirOpen(true)}
                         onKeyDown={onFirKeyDown}
                         placeholder={recordType === 'DD' ? 'e.g. DD 12/2026' : 'e.g. FIR 245/2026'}
@@ -602,20 +768,32 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                               key={`${h.source || 'M'}-${h.firNo}`}
                               role="option" aria-selected={i === firActive}
                               className={`fir-opt ${i === firActive ? 'active' : ''} ${h.recordType === 'DD' ? 'is-dd' : ''}`}
+                              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
                               onMouseDown={() => selectFir(h)}
                               onMouseEnter={() => setFirActive(i)}
                             >
-                              <span className="fir-opt-no">
-                                {h.firNo}
-                                {h.source === 'CMS' && <span className="fir-opt-cms" title="Read live from the CMS register">CMS</span>}
-                              </span>
-                              <span className="fir-opt-meta">
-                                {h.recordType === 'DD' ? (h.source === 'CMS' ? 'GD' : 'DD') : 'FIR'}
-                                {h.policeStation ? ` · ${h.policeStation}` : ''}
-                                {h.firDate || h.ddDate ? ` · ${h.firDate || h.ddDate}` : ''}
-                                {h.cmsStatus ? ` · ${h.cmsStatus}` : ''}
-                                {h.itemCount != null ? ` · ${h.itemCount} item(s)` : ''}
-                              </span>
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <span className="fir-opt-no">
+                                  {h.firNo}
+                                  {h.source === 'CMS' && <span className="fir-opt-cms" title="Read live from the CMS register">CMS</span>}
+                                </span>
+                                <span className="fir-opt-meta" style={{ display: 'block' }}>
+                                  {h.recordType === 'DD' ? (h.source === 'CMS' ? 'GD' : 'DD') : 'FIR'}
+                                  {h.policeStation ? ` · ${h.policeStation}` : ''}
+                                  {h.firDate || h.ddDate ? ` · ${h.firDate || h.ddDate}` : ''}
+                                  {h.cmsStatus ? ` · ${h.cmsStatus}` : ''}
+                                  {h.itemCount != null ? ` · ${h.itemCount} item(s)` : ''}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                className="btn ghost xsmall"
+                                style={{ flexShrink: 0, padding: '3px 8px', fontSize: 11 }}
+                                onMouseDown={e => { e.preventDefault(); e.stopPropagation(); setPreviewTarget('main'); setPreviewRecord(h); }}
+                                title="Preview full record before selecting"
+                              >
+                                👁 Preview
+                              </button>
                             </div>
                           ))}
                         </div>
@@ -624,13 +802,41 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                   </label>
 
                   {recordType === 'FIR' ? (
-                    <label>FIR Date
-                      <input type="date" value={firDate} max={today} onChange={e => setFirDate(e.target.value)} />
-                    </label>
+                    <>
+                      <label>{firDateLocked ? 'FIR Date 🔒 (from CMS)' : 'FIR Date'}
+                        <input
+                          type="date" value={firDate} max={today}
+                          readOnly={firDateLocked} disabled={firDateLocked}
+                          style={firDateLocked ? { background: '#eff6ff', borderColor: '#93c5fd', color: '#1e3a8a', fontWeight: 600 } : undefined}
+                          onChange={e => setFirDate(e.target.value)}
+                        />
+                      </label>
+                      <label>{firDateLocked && firTime ? 'FIR Time 🔒 (from CMS)' : 'FIR Time'}
+                        <input
+                          type="time" value={firTime}
+                          readOnly={firDateLocked && Boolean(firTime)} disabled={firDateLocked && Boolean(firTime)}
+                          style={firDateLocked && firTime ? { background: '#eff6ff', borderColor: '#93c5fd', color: '#1e3a8a', fontWeight: 600 } : undefined}
+                          onChange={e => setFirTime(e.target.value)}
+                        />
+                      </label>
+                    </>
                   ) : (
                     <>
-                      <label>DD Date
-                        <input type="date" value={ddDate} max={today} onChange={e => setDdDate(e.target.value)} />
+                      <label>{ddDateLocked ? 'DD Date 🔒 (from CMS)' : 'DD Date'}
+                        <input
+                          type="date" value={ddDate} max={today}
+                          readOnly={ddDateLocked} disabled={ddDateLocked}
+                          style={ddDateLocked ? { background: '#eff6ff', borderColor: '#93c5fd', color: '#1e3a8a', fontWeight: 600 } : undefined}
+                          onChange={e => setDdDate(e.target.value)}
+                        />
+                      </label>
+                      <label>{ddDateLocked && ddTime ? 'DD Time 🔒 (from CMS)' : 'DD Time'}
+                        <input
+                          type="time" value={ddTime}
+                          readOnly={ddDateLocked && Boolean(ddTime)} disabled={ddDateLocked && Boolean(ddTime)}
+                          style={ddDateLocked && ddTime ? { background: '#eff6ff', borderColor: '#93c5fd', color: '#1e3a8a', fontWeight: 600 } : undefined}
+                          onChange={e => setDdTime(e.target.value)}
+                        />
                       </label>
                       <label>Nature of DD
                         <select value={natureOfDd} onChange={e => setNatureOfDd(e.target.value)}>
@@ -659,10 +865,70 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
               <section className="rc-group">
                 <div className="rc-grid">
                   <label>DD No. (Seizure)
-                    <input value={actualSeizureDdNo} onChange={e => setActualSeizureDdNo(e.target.value)} placeholder="e.g. DD 12/2026" />
+                    <div className="rc-fir-row fir-typeahead" ref={gdBoxRef}>
+                      <input
+                        value={actualSeizureDdNo}
+                        onChange={e => { setActualSeizureDdNo(e.target.value); setGdOpen(true); setActualSeizureLocked(false); setActualSeizureTime(''); }}
+                        onFocus={() => setGdOpen(true)}
+                        placeholder="e.g. DD 12/2026 (click to pick from CMS)"
+                        autoComplete="off" spellCheck={false}
+                      />
+                      {gdOpen && (
+                        <div className="fir-hits" role="listbox">
+                          {gdLoading && gdHits.length === 0 && <div className="fir-empty">searching CMS GD entries…</div>}
+                          {!gdLoading && gdHits.length === 0 && (
+                            <div className="fir-empty">No matching CMS GD / DD entries{station ? ` for ${station}` : ''}.</div>
+                          )}
+                          {gdHits.map(g => (
+                            <div
+                              key={`${g.source || 'M'}-${g.firNo}`}
+                              role="option"
+                              className="fir-opt is-dd"
+                              onMouseDown={() => applySeizureGdSelection(g)}
+                            >
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <span className="fir-opt-no">
+                                  {g.firNo}
+                                  {g.source === 'CMS' && <span className="fir-opt-cms">CMS</span>}
+                                </span>
+                                <span className="fir-opt-meta" style={{ display: 'block' }}>
+                                  GD
+                                  {g.policeStation ? ` · ${g.policeStation}` : ''}
+                                  {g.ddDate || g.firDate ? ` · ${g.ddDate || g.firDate}` : ''}
+                                  {g.gdTime ? ` ${g.gdTime}` : ''}
+                                  {g.subject ? ` · ${g.subject}` : ''}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                className="btn ghost xsmall"
+                                style={{ flexShrink: 0, padding: '3px 8px', fontSize: 11 }}
+                                onMouseDown={e => { e.preventDefault(); e.stopPropagation(); setPreviewTarget('seizure'); setPreviewRecord(g); }}
+                                title="Preview GD entry before selecting"
+                              >
+                                👁 Preview
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </label>
-                  <label>Date
-                    <input type="date" value={actualSeizureDate} max={today} onChange={e => setActualSeizureDate(e.target.value)} />
+                  <label>{actualSeizureLocked ? 'Date 🔒 (from CMS)' : 'Date'}
+                    <input
+                      type="date" value={actualSeizureDate} max={today}
+                      readOnly={actualSeizureLocked} disabled={actualSeizureLocked}
+                      style={actualSeizureLocked ? { background: '#eff6ff', borderColor: '#93c5fd', color: '#1e3a8a', fontWeight: 600 } : undefined}
+                      onChange={e => setActualSeizureDate(e.target.value)}
+                    />
+                  </label>
+                  <label>{actualSeizureLocked && actualSeizureTime ? 'Time 🔒 (from CMS)' : 'Time'}
+                    <input
+                      type="time" value={actualSeizureTime}
+                      readOnly={actualSeizureLocked && Boolean(actualSeizureTime)} disabled={actualSeizureLocked && Boolean(actualSeizureTime)}
+                      style={actualSeizureLocked && actualSeizureTime ? { background: '#eff6ff', borderColor: '#93c5fd', color: '#1e3a8a', fontWeight: 600 } : undefined}
+                      onChange={e => setActualSeizureTime(e.target.value)}
+                    />
                   </label>
                 </div>
               </section>
@@ -671,12 +937,13 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
               <section className="rc-group">
                 <div className="rc-grid">
                   <label className="full" ref={legalBoxRef}>
-                    Section (U/S legal section) — multiple allowed
+                    Section (U/S legal section) — {legalSections.some(s => s.locked) ? '🔒 Locked from smart-CMS FIR (read-only)' : 'multiple allowed'}
                     <div className="legal-typeahead">
                       <div className="legal-typeahead-row">
                         <select
                           className="legal-act-pick"
                           value={legalAct}
+                          disabled={legalSections.some(s => s.locked)}
                           onChange={e => { setLegalAct(e.target.value); setLegalOpen(true); setLegalQuery(''); }}
                           aria-label="Act"
                         >
@@ -688,15 +955,16 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                         <input
                           className="legal-q"
                           value={legalQuery}
-                          placeholder={legalSections.length ? 'Add another section…' : `Type section no. or title, e.g. 101, "murder", "rape" — ${ACTS[0]?.label || ''}, ${ACTS[1]?.label || ''}, ${ACTS[2]?.label || ''}…`}
+                          disabled={legalSections.some(s => s.locked)}
+                          placeholder={legalSections.some(s => s.locked) ? 'Auto-filled from smart-CMS FIR — cannot edit or delete' : legalSections.length ? 'Add another section…' : `Type section no. or title, e.g. 101, "murder", "rape" — ${ACTS[0]?.label || ''}, ${ACTS[1]?.label || ''}, ${ACTS[2]?.label || ''}…`}
                           onChange={e => { setLegalQuery(e.target.value); setLegalOpen(true); }}
-                          onFocus={() => setLegalOpen(true)}
+                          onFocus={() => { if (!legalSections.some(s => s.locked)) setLegalOpen(true); }}
                           onKeyDown={onLegalKeyDown}
                           autoComplete="off" spellCheck={false}
                           role="combobox" aria-expanded={legalOpen} aria-autocomplete="list" aria-controls="legal-hits"
                         />
                       </div>
-                      {legalOpen && (
+                      {legalOpen && !legalSections.some(s => s.locked) && (
                         <div className="legal-hits" id="legal-hits" role="listbox">
                           {legalHits.length === 0 && (
                             <div className="legal-empty">
@@ -721,11 +989,25 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                       )}
                     </div>
                     {legalSections.length > 0 && (
-                      <div className="legal-chips">
+                      <div
+                        className="legal-chips"
+                        style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 8, marginTop: 8 }}
+                      >
                         {legalSections.map(s => (
-                          <span key={lsKey(s.actCode, s.sectionNo)} className="legal-chip">
-                            <b>{s.actCode} {s.sectionNo}</b> — {s.title}
-                            <button type="button" className="legal-chip-x" onClick={() => removeLegal(s.actCode, s.sectionNo)} aria-label={`Remove ${s.actCode} ${s.sectionNo}`}>×</button>
+                          <span
+                            key={lsKey(s.actCode, s.sectionNo)}
+                            className="legal-chip"
+                            style={{
+                              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+                              padding: '8px 12px', borderRadius: 6, lineHeight: 1.4, whiteSpace: 'normal',
+                              ...(s.locked ? { background: '#eff6ff', border: '1px solid #93c5fd', color: '#1e3a8a' } : {}),
+                            }}
+                            title={s.locked ? 'Locked from smart-CMS FIR — cannot edit or delete' : undefined}
+                          >
+                            <span>{s.locked ? '🔒 ' : ''}<b>{s.actCode} {s.sectionNo}</b>{s.title ? ` — ${s.title}` : ''}</span>
+                            {!s.locked && (
+                              <button type="button" className="legal-chip-x" onClick={() => removeLegal(s.actCode, s.sectionNo)} aria-label={`Remove ${s.actCode} ${s.sectionNo}`}>×</button>
+                            )}
                           </span>
                         ))}
                       </div>
@@ -971,6 +1253,112 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
         onCapture={(dataUrl, file) => { if (camItemId) patchItem(camItemId, { photo: { file, dataUrl } }); }}
         onClose={() => { setCamOpen(false); setCamItemId(null); }}
       />
+      {previewRecord && (
+        <div
+          className="overlay open"
+          style={{ zIndex: 1200 }}
+          onClick={e => { if (e.target === e.currentTarget) setPreviewRecord(null); }}
+        >
+          <div className="form-card" style={{ width: 'min(700px, 95vw)', maxWidth: 700, maxHeight: '88vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+            <button type="button" className="tag-close" onClick={() => setPreviewRecord(null)} aria-label="Close">✕</button>
+            <h3 style={{ marginBottom: 4 }}>Preview — {previewRecord.firNo}</h3>
+            <p className="rc-sub" style={{ marginBottom: 12 }}>
+              Verify this record from {previewRecord.source === 'CMS' ? 'smart-CMS (read-only)' : 'e-Malkhana'} before selecting.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: '145px 1fr', gap: '6px 12px', fontSize: 13 }}>
+              <b>Record No.</b><span>{previewRecord.firNo}</span>
+              <b>Type</b><span>{previewRecord.recordType === 'DD' ? 'DD / GD (Daily Diary)' : 'FIR'}</span>
+              <b>Police Station</b><span>{previewRecord.policeStation || '—'}</span>
+              <b>Date / Time</b><span>{previewRecord.firDate || previewRecord.ddDate || '—'}{(previewRecord.firTime || previewRecord.gdTime) ? ` at ${previewRecord.firTime || previewRecord.gdTime}` : ''}</span>
+              {previewRecord.usSections && (<><b>U/S Sections</b><span>{previewRecord.usSections}</span></>)}
+              {previewRecord.gdNumber && (<><b>GD No. / Date / Time</b><span>{previewRecord.gdNumber}{previewRecord.gdDate ? ` (${previewRecord.gdDate}${previewRecord.gdTime ? ` ${previewRecord.gdTime}` : ''})` : ''}</span></>)}
+              {previewRecord.linkedFirNo && (<><b>Linked FIR</b><span>{previewRecord.linkedFirNo}</span></>)}
+              {previewRecord.complainantName && (
+                <><b>Complainant</b><span>
+                  {previewRecord.complainantName}
+                  {previewRecord.complainantFatherSpouse ? ` S/O / W/O ${previewRecord.complainantFatherSpouse}` : ''}
+                  {previewRecord.complainantMobile ? ` · ${previewRecord.complainantMobile}` : ''}
+                </span></>
+              )}
+              {previewRecord.complainantAddress && (<><b>Address</b><span>{previewRecord.complainantAddress}</span></>)}
+              {(previewRecord.incidentDateFrom || previewRecord.incidentTimeFrom) && (
+                <><b>Incident When</b><span>{[previewRecord.incidentDateFrom, previewRecord.incidentTimeFrom].filter(Boolean).join(' ')}</span></>
+              )}
+              {previewRecord.incidentPlace && (
+                <><b>Incident Place</b><span>{previewRecord.incidentPlace}{previewRecord.incidentLandmark ? ` (${previewRecord.incidentLandmark})` : ''}</span></>
+              )}
+              {previewRecord.io && (<><b>IO / Officer</b><span>{previewRecord.io}</span></>)}
+              {previewRecord.natureOfDd && (<><b>Nature / Type</b><span>{previewRecord.natureOfDd}</span></>)}
+              {previewRecord.reportingPerson && (<><b>Reported By / For</b><span>{previewRecord.reportingPerson}</span></>)}
+              {previewRecord.cmsStatus && (<><b>Status</b><span>{previewRecord.cmsStatus}</span></>)}
+              {previewRecord.district && (<><b>District</b><span>{previewRecord.district}</span></>)}
+              {previewRecord.subject && (<><b>Subject</b><span>{previewRecord.subject}</span></>)}
+              {previewRecord.totalPropertyEstimatedValue != null && String(previewRecord.totalPropertyEstimatedValue).trim() !== '' && (
+                <><b>Est. Property Value</b><span>₹{String(previewRecord.totalPropertyEstimatedValue)}</span></>
+              )}
+              {previewRecord.caseDiariesCount != null && previewRecord.caseDiariesCount > 0 && (
+                <><b>Case Diaries</b><span>{previewRecord.caseDiariesCount} diary(ies)</span></>
+              )}
+            </div>
+            {previewRecord.accusedList && previewRecord.accusedList.length > 0 && (
+              <div style={{ marginTop: 12 }}>
+                <b style={{ fontSize: 13 }}>Accused ({previewRecord.accusedList.length})</b>
+                <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 12.5 }}>
+                  {previewRecord.accusedList.map((a, idx) => (
+                    <li key={idx}>{String(a.name || a.accusedName || a.fullName || JSON.stringify(a))}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {previewRecord.propertiesList && previewRecord.propertiesList.length > 0 && (
+              <div style={{ marginTop: 12 }}>
+                <b style={{ fontSize: 13 }}>Properties in CMS ({previewRecord.propertiesList.length})</b>
+                <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 12.5 }}>
+                  {previewRecord.propertiesList.map((p, idx) => (
+                    <li key={idx}>
+                      {[p.category, p.propertyType, p.description || p.details, p.estimatedValue ? `₹${p.estimatedValue}` : '']
+                        .filter(Boolean).join(' · ') || JSON.stringify(p)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {(previewRecord.firContents || previewRecord.narrative) && (
+              <div style={{ marginTop: 12 }}>
+                <b style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>
+                  {previewRecord.recordType === 'DD' ? 'GD / DD Narrative (Brief Facts)' : 'FIR Contents (Full Text)'}
+                </b>
+                <div style={{
+                  whiteSpace: 'pre-wrap', fontSize: 12.5, lineHeight: 1.55,
+                  background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 6,
+                  padding: '10px 12px', maxHeight: 280, overflowY: 'auto',
+                }}>
+                  {previewRecord.recordType === 'DD'
+                    ? (previewRecord.narrative || previewRecord.firContents)
+                    : (previewRecord.firContents || previewRecord.narrative)}
+                </div>
+              </div>
+            )}
+            <div className="form-actions" style={{ marginTop: 16 }}>
+              <button type="button" className="btn ghost" onClick={() => setPreviewRecord(null)}>Close</button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  if (previewTarget === 'seizure') {
+                    applySeizureGdSelection(previewRecord);
+                  } else {
+                    selectFir(previewRecord);
+                  }
+                  setPreviewRecord(null);
+                }}
+              >
+                Use this {previewRecord.recordType === 'DD' ? 'GD / DD' : 'FIR'} →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 

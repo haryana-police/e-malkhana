@@ -238,8 +238,26 @@ export interface FirMaster {
   cmsStatus?: string;       // CMS status text (Under Investigation / LOCKED / …)
   district?: string;
   subject?: string;         // GD entry subject
+  narrative?: string;       // Full GD / DD narrative or linked FIR text
   complainantName?: string;
+  complainantFatherSpouse?: string;
+  complainantAddress?: string;
+  complainantMobile?: string;
   incidentPlace?: string;
+  incidentDateFrom?: string;
+  incidentTimeFrom?: string;
+  incidentLandmark?: string;
+  firTime?: string;
+  gdNumber?: string;
+  gdDate?: string;
+  gdTime?: string;
+  firContents?: string;
+  accusedList?: Record<string, unknown>[];
+  propertiesList?: Record<string, unknown>[];
+  totalPropertyEstimatedValue?: string | number | null;
+  caseDiariesCount?: number;
+  linkedFirNo?: string;
+  linkedFirDate?: string;
   sections?: { act: string; sections: string }[];
 }
 

@@ -165,6 +165,22 @@ function parseJson(text) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
+/**
+ * Compact a station name for cross-system matching between HRMS and smart-CMS.
+ * Handles spaces/underscores/prefixes (e.g. "PS Chandnibagh" == "ps_pnp_chandni_bagh"
+ * == "PS Chandni Bagh Panipat", and "PS Cyber Crime Police Station Panipat" ==
+ * "PS Cyber Crime Panipat").
+ */
+export function compactStation(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/\bpolice\s*station\b/g, ' ')
+    .replace(/\bps\b/g, ' ')
+    .replace(/\bpnp\b/g, ' ')
+    .replace(/\bpanipat\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
 /** One CMS FIR row (payload JSONB) -> the e-Malkhana FirMaster shape. */
 function mapFir(payload, id) {
   if (!payload) return null;
@@ -181,6 +197,10 @@ function mapFir(payload, id) {
     recordType: 'FIR',
     policeStation: String(payload.policeStation || payload.policeStationName || ''),
     firDate: isoDate(payload.firDate || payload.dateOfRegistration),
+    firTime: String(payload.firTime || '').trim().slice(0, 5),
+    gdNumber: String(payload.gdNumber || payload.gdEntryNumber || '').trim(),
+    gdDate: isoDate(payload.gdDate || payload.gdDateTime),
+    gdTime: String(payload.gdTime || '').trim().slice(0, 5),
     usSections: sectionsText(sections),
     io: String(payload.ioName || payload.assignedIoName || payload.investigatingOfficer || ''),
     // ---- provenance: the UI labels these rows "CMS" ------------------------
@@ -189,7 +209,18 @@ function mapFir(payload, id) {
     cmsStatus: String(payload.mainStatus || payload.status || ''),
     district: String(payload.district || ''),
     complainantName: String(payload.complainantName || ''),
+    complainantFatherSpouse: String(payload.complainantFatherSpouse || ''),
+    complainantAddress: String(payload.complainantAddress || ''),
+    complainantMobile: String(payload.complainantMobile || payload.complainantPhone || ''),
     incidentPlace: String(payload.incidentPlace || payload.placeOfOccurrence || ''),
+    incidentDateFrom: isoDate(payload.incidentDateFrom),
+    incidentTimeFrom: String(payload.incidentTimeFrom || '').trim().slice(0, 5),
+    incidentLandmark: String(payload.incidentLandmark || ''),
+    firContents: String(payload.firContents || payload.firContentText || payload.contentsOfFir || payload.incidentDetails || '').trim(),
+    accusedList: Array.isArray(payload.accusedList) ? payload.accusedList.slice(0, 20) : [],
+    propertiesList: Array.isArray(payload.propertiesList) ? payload.propertiesList.slice(0, 20) : [],
+    totalPropertyEstimatedValue: payload.totalPropertyEstimatedValue ?? null,
+    caseDiariesCount: Array.isArray(payload.caseDiaries) ? payload.caseDiaries.length : 0,
     sections,
   };
 }
@@ -204,8 +235,10 @@ function mapGd(row) {
     recordType: 'DD',
     policeStation: String(row.police_station || ''),
     ddDate: isoDate(row.gd_date),
+    gdTime: row.gd_time ? String(row.gd_time).slice(0, 5) : '',
     natureOfDd: String(row.type_display || ''),
     subject: String(row.subject || ''),
+    narrative: String(row.narrative || '').trim(),
     reportingPerson: String(officer.name || ''),
     io: String(author.name || ''),
     source: 'CMS',
@@ -218,16 +251,7 @@ function mapGd(row) {
 // ---------------------------------------------------------------- queries
 
 const FIR_SEARCH_SQL = `
-  SELECT id,
-         payload->>'firNumber'        AS fir_no,
-         payload->>'policeStation'    AS police_station,
-         payload->>'district'         AS district,
-         payload->>'firDate'          AS fir_date,
-         COALESCE(payload->>'mainStatus', payload->>'status', '') AS status,
-         COALESCE(NULLIF(payload->>'ioName',''), NULLIF(payload->>'assignedIoName',''),
-                  NULLIF(payload->>'investigatingOfficer',''))   AS io_name,
-         payload->>'complainantName'  AS complainant,
-         payload->'actsAndSectionsList' AS sections
+  SELECT id, payload
     FROM "FirRecord"
    WHERE (
           $1 = ''
@@ -238,14 +262,16 @@ const FIR_SEARCH_SQL = `
               AND (regexp_match(payload->>'firNumber', '(\\d+)\\s*/\\s*(\\d{4})'))[1]::int = $4
               AND ($5::int IS NULL OR (regexp_match(payload->>'firNumber', '(\\d+)\\s*/\\s*(\\d{4})'))[2]::int = $5))
          )
-   ORDER BY ($3::text IS NOT NULL AND payload->>'policeStation' ILIKE $3) DESC,
-            NULLIF(payload->>'firDate','') DESC NULLS LAST, payload->>'firNumber' DESC
+     AND ($3::text IS NULL OR regexp_replace(lower(COALESCE(payload->>'policeStation', '')), '[^a-z0-9]', '', 'g') LIKE $3)
+   ORDER BY NULLIF(payload->>'firDate','') DESC NULLS LAST, payload->>'firNumber' DESC
    LIMIT $2`;
 
 const GD_SEARCH_SQL = `
   SELECT id, "gdNumber" AS gd_no, "policeStation" AS police_station, district,
-         to_char("gdDate", 'YYYY-MM-DD') AS gd_date, "typeDisplay" AS type_display,
-         subject, status, "entryForOfficerJson" AS entry_for_officer,
+         to_char("gdDate", 'YYYY-MM-DD') AS gd_date,
+         to_char("entryDateTime", 'HH24:MI') AS gd_time,
+         "typeDisplay" AS type_display,
+         subject, narrative, status, "entryForOfficerJson" AS entry_for_officer,
          "actualAuthorJson" AS actual_author
     FROM "GDRecord"
    WHERE (
@@ -254,8 +280,17 @@ const GD_SEARCH_SQL = `
           OR subject ILIKE $1
           OR "policeStation" ILIKE $1
          )
-   ORDER BY ($3::text IS NOT NULL AND "policeStation" ILIKE $3) DESC,
-            "gdDate" DESC, "gdNumber" DESC
+     AND ($3::text IS NULL OR regexp_replace(lower(COALESCE("policeStation", '')), '[^a-z0-9]', '', 'g') LIKE $3)
+   ORDER BY "gdDate" DESC, "gdNumber" DESC
+   LIMIT $2`;
+
+const FIR_EMBEDDED_GD_SQL = `
+  SELECT id, payload
+    FROM "FirRecord"
+   WHERE COALESCE(payload->>'gdNumber', payload->>'gdEntryNumber', '') <> ''
+     AND ($1 = '' OR COALESCE(payload->>'gdNumber', payload->>'gdEntryNumber', '') ILIKE $1 OR payload->>'firNumber' ILIKE $1)
+     AND ($3::text IS NULL OR regexp_replace(lower(COALESCE(payload->>'policeStation', '')), '[^a-z0-9]', '', 'g') LIKE $3)
+   ORDER BY NULLIF(payload->>'firDate','') DESC NULLS LAST, payload->>'firNumber' DESC
    LIMIT $2`;
 
 function cacheGet(key) {
@@ -272,8 +307,8 @@ function cacheSet(key, rows) {
 function qParams(qText, stationFilter) {
   const term = String(qText || '').trim();
   const like = term ? `%${term}%` : '';
-  const station = stationFilter && String(stationFilter).trim()
-    ? `%${String(stationFilter).trim()}%` : null;
+  const compact = compactStation(stationFilter);
+  const station = compact ? `%${compact}%` : null;
   const parsed = parseFirNo(term);
   const num = parsed && parsed.num ? parseInt(parsed.num, 10) : null;
   const year = parsed && parsed.year ? parseInt(parsed.year, 10) : null;
@@ -288,18 +323,7 @@ export async function searchFirs(text, limit = 10, opts = {}) {
   if (hit) return hit;
   try {
     const { rows } = await q(FIR_SEARCH_SQL, [like, limit, station, num, year]);
-    const out = rows.map(r => ({
-      firNo: String(r.fir_no || '').trim(),
-      recordType: 'FIR',
-      policeStation: String(r.police_station || ''),
-      firDate: isoDate(r.fir_date),
-      usSections: sectionsText(r.sections),
-      io: String(r.io_name || ''),
-      source: 'CMS',
-      cmsStatus: String(r.status || ''),
-      district: String(r.district || ''),
-      complainantName: String(r.complainant || ''),
-    })).filter(r => r.firNo);
+    const out = rows.map(r => mapFir(r.payload, r.id)).filter(Boolean);
     cacheSet(key, out);
     return out;
   } catch (e) {
@@ -308,7 +332,7 @@ export async function searchFirs(text, limit = 10, opts = {}) {
   }
 }
 
-/** Search the CMS GD (General Diary) register. Returns [] when unavailable. */
+/** Search the CMS GD (General Diary) register. Falls back to embedded FirRecord GD refs when empty. */
 export async function searchGds(text, limit = 10, opts = {}) {
   const { like, station } = qParams(text, opts.station);
   const key = `gd|${like}|${station || ''}|${limit}`;
@@ -316,7 +340,39 @@ export async function searchGds(text, limit = 10, opts = {}) {
   if (hit) return hit;
   try {
     const { rows } = await q(GD_SEARCH_SQL, [like, limit, station]);
-    const out = rows.map(mapGd).filter(r => r && r.firNo);
+    const out = rows.map(r => {
+      const mapped = mapGd(r);
+      if (mapped && r.gd_time) mapped.gdTime = String(r.gd_time).slice(0, 5);
+      return mapped;
+    }).filter(r => r && r.firNo);
+    // Fallback: include embedded GD references from FirRecord when standalone GDRecord is empty.
+    if (out.length < limit) {
+      const seen = new Set(out.map(x => `${compactStation(x.policeStation)}:${String(x.firNo).toUpperCase()}`));
+      const emb = await q(FIR_EMBEDDED_GD_SQL, [like, limit * 2, station]);
+      for (const r of emb.rows) {
+        const mappedFir = mapFir(r.payload, r.id);
+        if (!mappedFir) continue;
+        const gdNo = String(mappedFir.gdNumber || '').trim();
+        if (!gdNo) continue;
+        const k = `${compactStation(mappedFir.policeStation)}:${gdNo.toUpperCase()}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push({
+          ...mappedFir,
+          firNo: gdNo,
+          recordType: 'DD',
+          ddDate: mappedFir.gdDate || mappedFir.firDate,
+          gdTime: mappedFir.gdTime || '',
+          natureOfDd: 'FIR GD Reference',
+          subject: `Linked to ${mappedFir.firNo}${mappedFir.usSections ? ` · U/S ${mappedFir.usSections}` : ''}`,
+          linkedFirNo: mappedFir.firNo,
+          linkedFirDate: mappedFir.firDate || '',
+          narrative: mappedFir.firContents || '',
+          reportingPerson: mappedFir.complainantName || '',
+        });
+        if (out.length >= limit) break;
+      }
+    }
     cacheSet(key, out);
     return out;
   } catch (e) {
