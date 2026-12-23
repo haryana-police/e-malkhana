@@ -112,10 +112,10 @@ export function malkhanaRoleOf(roleTitle) {
 
 const DESIGNATION = { SHO: 'SHO', MM: 'Malkhana Moharrir' };
 
-// Short rank codes used on the header, the register and every printed form.
-// HRMS `raw_rank` cannot be used for this: the sheet carries mixed tokens
-// (EASI / ESI / EHC / CONST), so the short code is derived from the full
-// substantive rank name. The full name stays available for the tooltip.
+// The RANK column shows HRMS `persons.raw_rank` exactly as stored (owner rule:
+// "HRMS ka raw rank wala column hi reflect karna hai"), e.g. HC / SI / PSI /
+// EASI / CONST. This map is only the FALLBACK used when raw_rank is empty, and
+// it derives the code from the full substantive rank name.
 const RANK_SHORT = [
   [/^DIRECTOR GENERAL|^DGP/, 'DGP'],
   [/^ADDL?\.? ?DIRECTOR GENERAL|^ADG/, 'ADGP'],
@@ -131,6 +131,13 @@ const RANK_SHORT = [
   [/^HEAD CONSTABLE|^HC\b/, 'HC'],
   [/^CONSTABLE|^CT\b/, 'CT'],
 ];
+
+/** The RANK column value: HRMS raw_rank as-is, else a code from the full rank. */
+export function rawRankOf(officer) {
+  const raw = String((officer && officer.raw_rank) || '').trim();
+  if (raw) return raw;
+  return shortRank(officer && officer.rank);
+}
 
 /** "Head Constable" -> "HC", "Sub Inspector" -> "SI", unknown -> as-is. */
 export function shortRank(rank) {
@@ -196,7 +203,7 @@ export function scopeLabel() {
 // ---------------------------------------------------------------- lookup
 
 const OFFICER_SQL = `
-  SELECT p.upc, p.name, p.rank, p.role, p.belt_no, p.working_unit_id, p.du_id, p.pu_id,
+  SELECT p.upc, p.name, p.rank, p.raw_rank, p.role, p.belt_no, p.working_unit_id, p.du_id, p.pu_id,
          u.name AS unit_name,
          COALESCE(p.mobile, '') AS mobile
     FROM persons p
@@ -304,7 +311,12 @@ export async function authenticate(loginId, password) {
   const user = {
     id: String(officer.upc || id).toUpperCase(),
     name: String(officer.name || '').trim() || String(officer.upc || id),
-    rank: shortRank(officer.rank),
+    // HRMS is the source of truth: the RANK column carries persons.raw_rank
+    // exactly as the department stores it (HC / SI / EASI / CONST / PSI …).
+    // Only when that cell is empty do we fall back to a code derived from the
+    // substantive rank. The full substantive name stays on `substantiveRank`.
+    rank: rawRankOf(officer),
+    rawRank: String(officer.raw_rank || '').trim(),
     substantiveRank: String(officer.rank || '').trim(),
     designation: DESIGNATION[role],
     station: String(officer.unit_name || officer.working_unit_id || '').trim(),
@@ -334,7 +346,7 @@ export async function unitOfficers(unitId) {
   if (!id) return [];
   try {
     const { rows } = await q(
-      `SELECT p.upc, p.name, p.rank, p.role, p.belt_no, u.name AS unit_name
+      `SELECT p.upc, p.name, p.rank, p.raw_rank, p.role, p.belt_no, u.name AS unit_name
          FROM persons p LEFT JOIN units u ON u.id = p.working_unit_id
         WHERE lower(p.working_unit_id) = lower($1)
         ORDER BY p.role NULLS LAST, p.name`, [id]);
@@ -342,8 +354,9 @@ export async function unitOfficers(unitId) {
       .map(r => ({ ...r, malkhanaRole: malkhanaRoleOf(r.role) }))
       .filter(r => r.malkhanaRole)
       .map(r => ({
-        upc: String(r.upc || '').toUpperCase(), name: r.name || '', rank: shortRank(r.rank),
-        substantiveRank: r.rank || '', role: r.malkhanaRole, station: r.unit_name || id,
+        upc: String(r.upc || '').toUpperCase(), name: r.name || '', rank: rawRankOf(r),
+        rawRank: String(r.raw_rank || '').trim(), substantiveRank: r.rank || '',
+        role: r.malkhanaRole, station: r.unit_name || id,
       }));
   } catch (e) {
     if (e.hrmsUnavailable) return [];

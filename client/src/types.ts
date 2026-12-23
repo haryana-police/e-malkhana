@@ -319,6 +319,8 @@ export interface User {
   rank: string;
   /** Full substantive rank behind `rank` (tooltip / exports). */
   substantiveRank?: string;
+  /** HRMS raw_rank exactly as stored (same value as `rank` when present). */
+  rawRank?: string;
   designation: string;
   station: string;
 }
