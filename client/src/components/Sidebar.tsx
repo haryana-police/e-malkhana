@@ -103,7 +103,7 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
     hoverT.current = window.setTimeout(() => {
       setHoverOpen(false);
       setCollapsed(true);
-    }, 220);
+    }, 120);
   }
 
   function onRackClick(letter: string) {

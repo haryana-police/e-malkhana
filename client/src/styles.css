@@ -349,7 +349,8 @@ body{
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior: contain;
-    transition: width 0.2s ease, margin-right 0.2s ease;
+    will-change: width;
+    transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     scrollbar-width: thin;
     scrollbar-color: rgba(255,255,255,0.22) transparent;
   }
@@ -358,7 +359,13 @@ body{
   .sidebar::-webkit-scrollbar-track{ background: transparent; }
 
   /* Keep main column from widening the flex container past viewport. */
-  .main{ min-width: 0; overflow-x: auto; position: relative; z-index: 1; }
+  .main{
+    min-width: 0;
+    overflow-x: auto;
+    position: relative;
+    z-index: 1;
+    contain: layout style;
+  }
 
   /* Rail mode: pin the sidebar below the sticky letterhead so the top &
      bottom rail items are ALWAYS visible while scrolling the main screen. */
@@ -374,28 +381,35 @@ body{
      of leaving blank space on the right. */
   .app:has(.sidebar.rail-mode) .main{ max-width: none; }
 
-  /* Collapsed rail — strictly locked to 64px so it NEVER overlaps .main. */
+  /* Collapsed rail — strictly locked to 64px. */
   .sidebar.rail{
-    width: 64px !important;
+    width: 64px;
     min-width: 64px;
     max-width: 64px;
-    margin-right: 0 !important;
+    margin-right: 0;
     padding: 14px 0;
     gap: 18px;
     align-items: center;
     overflow: hidden;
-    transition: none;
+    box-shadow: none;
     z-index: 40;
   }
-  /* Hover-expanded: overlay at 250px while keeping the flex slot at 64px. */
+  /* Hover-expanded: push .main cleanly to the right (no overlay / no overlap)
+     with a single smooth cubic-bezier width transition. */
   .sidebar.rail-mode.hover-open{
     width: 250px;
-    min-width: 250px;
-    margin-right: -186px;                /* 250 − 64 */
-    z-index: 90;
-    box-shadow: 8px 0 28px rgba(20,36,61,0.45);
+    margin-right: 0;
+    z-index: 40;
+    box-shadow: 4px 0 18px rgba(20,36,61,0.16);
     overflow-y: auto;
-    transition: box-shadow 0.16s ease;
+  }
+  /* Smooth fade-in for expanded sidebar items so text never pops abruptly. */
+  .sidebar.rail-mode.hover-open > *{
+    animation: sbFadeIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  @keyframes sbFadeIn{
+    from{ opacity: 0; transform: translateX(-6px); }
+    to{ opacity: 1; transform: translateX(0); }
   }
 
   .rail-divider{
