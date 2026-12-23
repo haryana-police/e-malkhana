@@ -164,6 +164,10 @@ export function Templates() {
   const [casesLoaded, setCasesLoaded] = useState(false);
   const [casesErr, setCasesErr] = useState('');
   const [selectedFir, setSelectedFir] = useState('');
+  const [firQuery, setFirQuery] = useState('');
+  const [firOpen, setFirOpen] = useState(false);
+  const [firHi, setFirHi] = useState(0);
+  const firBoxRef = useRef<HTMLDivElement | null>(null);
   const [manual, setManual] = useState<Record<string, string>>({});
 
   // Pre-load the station's case list ONCE when Templates opens so switching
@@ -181,8 +185,37 @@ export function Templates() {
   useEffect(() => {
     if (!active) return;
     setSelectedFir('');
+    setFirQuery('');
+    setFirOpen(false);
     setManual({});
   }, [active]);
+
+  // Close searchable FIR dropdown when clicking outside.
+  useEffect(() => {
+    if (!firOpen) return;
+    function onDocDown(e: MouseEvent) {
+      if (firBoxRef.current && !firBoxRef.current.contains(e.target as Node)) {
+        setFirOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
+  }, [firOpen]);
+
+  function firDisplayLabel(c: CaseRow): string {
+    return c.firNo && c.firNo !== c.id ? `${c.firNo} (${c.id})` : c.id;
+  }
+
+  const matchedCases = useMemo(() => {
+    const q = firQuery.trim().toLowerCase();
+    if (!q) return cases;
+    return cases.filter(c => {
+      const label = firDisplayLabel(c).toLowerCase();
+      return label.includes(q)
+        || (c.itemType || '').toLowerCase().includes(q)
+        || (c.itemId || '').toLowerCase().includes(q);
+    });
+  }, [cases, firQuery]);
 
   // Final values = prefill-from-FIR (if a FIR is chosen) merged over any
   // values the officer typed manually.  Manual edits always win.
@@ -198,6 +231,13 @@ export function Templates() {
 
   function onFirChange(id: string) {
     setSelectedFir(id);
+    if (!id) {
+      setFirQuery('');
+    } else {
+      const c = cases.find(x => x.id === id);
+      if (c) setFirQuery(firDisplayLabel(c));
+    }
+    setFirOpen(false);
     // Prefilling from a FIR resets any manual edits that came from a
     // previous selection so we don't carry stale values across cases.
     setManual({});
@@ -399,31 +439,93 @@ export function Templates() {
             <div className="tmpl-fill-panel">
               <div className="tmpl-panel-head">Fill details</div>
 
-              {/* Fill-from-FIR selector + per-field blanks. */}
+              {/* Fill-from-FIR searchable selector + per-field blanks. */}
               <div className="tmpl-fillbar">
-                <label className="tmpl-fir-label">
-                  Fill details from FIR / DD no.:
-                  <select
-                    value={selectedFir}
-                    onChange={e => onFirChange(e.target.value)}
-                    disabled={!cases.length}
-                  >
-                    <option value="">
-                      {casesErr
-                        ? 'FIR list unavailable'
-                        : !casesLoaded
-                          ? 'Loading FIRs…'
-                          : cases.length
-                            ? '— select —'
-                            : 'No FIRs registered yet for this station'}
-                    </option>
-                    {cases.map(c => (
-                      <option key={c.id} value={c.id}>
-                        {c.firNo && c.firNo !== c.id ? `${c.firNo} (${c.id})` : c.id}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className="tmpl-fir-label" ref={firBoxRef}>
+                  <label htmlFor="tmpl-fir-search">Fill details from FIR / DD no.:</label>
+                  <div className="tmpl-fir-combo">
+                    <input
+                      id="tmpl-fir-search"
+                      type="text"
+                      className="tmpl-fir-input"
+                      value={firQuery}
+                      disabled={!cases.length}
+                      autoComplete="off"
+                      placeholder={
+                        casesErr
+                          ? 'FIR list unavailable'
+                          : !casesLoaded
+                            ? 'Loading FIRs…'
+                            : cases.length
+                              ? 'Type FIR / DD no. or item…'
+                              : 'No FIRs registered yet for this station'
+                      }
+                      onFocus={() => { if (cases.length) { setFirOpen(true); setFirHi(0); } }}
+                      onChange={e => {
+                        setFirQuery(e.target.value);
+                        if (selectedFir) setSelectedFir('');
+                        setFirOpen(true);
+                        setFirHi(0);
+                      }}
+                      onKeyDown={e => {
+                        if (!firOpen && (e.key === 'ArrowDown' || e.key === 'Enter')) {
+                          setFirOpen(true);
+                          return;
+                        }
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          setFirHi(i => Math.min(Math.max(matchedCases.length - 1, 0), i + 1));
+                        } else if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          setFirHi(i => Math.max(0, i - 1));
+                        } else if (e.key === 'Enter' && firOpen && matchedCases[firHi]) {
+                          e.preventDefault();
+                          onFirChange(matchedCases[firHi].id);
+                        } else if (e.key === 'Escape') {
+                          setFirOpen(false);
+                        }
+                      }}
+                      aria-expanded={firOpen}
+                      aria-autocomplete="list"
+                      aria-controls="tmpl-fir-listbox"
+                    />
+                    {(firQuery || selectedFir) && (
+                      <button
+                        type="button"
+                        className="tmpl-fir-clear"
+                        aria-label="Clear selection"
+                        onClick={() => {
+                          onFirChange('');
+                          setFirOpen(true);
+                        }}
+                      >
+                        ×
+                      </button>
+                    )}
+                    {firOpen && cases.length > 0 && (
+                      <ul id="tmpl-fir-listbox" className="tmpl-fir-list" role="listbox">
+                        {matchedCases.length === 0 ? (
+                          <li className="tmpl-fir-empty">No matching FIR / DD found</li>
+                        ) : matchedCases.slice(0, 60).map((c, idx) => (
+                          <li
+                            key={c.id}
+                            role="option"
+                            aria-selected={c.id === selectedFir}
+                            className={`tmpl-fir-opt${c.id === selectedFir ? ' selected' : ''}${idx === firHi ? ' active' : ''}`}
+                            onMouseEnter={() => setFirHi(idx)}
+                            onMouseDown={e => {
+                              e.preventDefault();
+                              onFirChange(c.id);
+                            }}
+                          >
+                            <span className="tmpl-fir-opt-main">{firDisplayLabel(c)}</span>
+                            {c.itemType && <span className="tmpl-fir-opt-sub">{c.itemType}</span>}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
                 {selectedFir && (
                   <span className="tmpl-fir-note">Prefilled from record · edit any field below</span>
                 )}

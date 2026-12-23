@@ -114,6 +114,8 @@ export interface AlertRow {
   title: string;
   desc: string;
   days: string;
+  category?: string;
+  caseId?: string;
 }
 
 export interface DashboardStats {

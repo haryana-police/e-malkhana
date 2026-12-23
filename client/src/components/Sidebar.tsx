@@ -146,8 +146,6 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
             >
               <span className="rail-active-bar" aria-hidden="true" />
               <span aria-hidden="true">{navIcons[item.view]}</span>
-              {item.view === 'dashboard' && <span className="rail-dot live" aria-hidden="true" />}
-              {item.view === 'alerts' && <span className="rail-dot warn" aria-hidden="true" />}
             </button>
           ))}
         </div>
@@ -158,20 +156,18 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
           <button
             type="button"
             className="rail-btn rail-section"
-            title={`Malkhana Locations (${racks.length})`}
+            title="Malkhana Locations"
             onClick={() => { setLocOpen(true); setHoverOpen(true); }}
           >
             <span aria-hidden="true">🗄</span>
-            <span className="rail-count">{racks.length}</span>
           </button>
           <button
             type="button"
             className="rail-btn rail-section"
-            title="System Settings (5)"
+            title="System Settings"
             onClick={() => { setSettingsOpen(true); setHoverOpen(true); }}
           >
             <span aria-hidden="true">⚙</span>
-            <span className="rail-count">5</span>
           </button>
         </div>
 
@@ -230,9 +226,6 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
                 <span className="nav-label">{item.label}</span>
                 <span className="nav-desc">{item.desc}</span>
               </span>
-              {item.view === 'dashboard' && <span className="nav-dot live" aria-hidden="true" />}
-              {item.view === 'alerts' && <span className="nav-dot warn" aria-hidden="true" />}
-              {item.view === 'templates' && <span className="nav-chevron" aria-hidden="true">›</span>}
             </button>
           ))}
         </div>
@@ -252,9 +245,6 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
             <span className="side-acc-left">
               <span className={`side-acc-chev${locOpen ? ' open' : ''}`} aria-hidden="true">▸</span>
               <span className="side-acc-title">Malkhana Locations</span>
-            </span>
-            <span className="side-acc-right">
-              <span className="side-acc-count">{racks.length}</span>
             </span>
           </button>
           <div className={`side-acc-body${locOpen ? ' open' : ''}`}>
@@ -295,9 +285,6 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
             <span className="side-acc-left">
               <span className={`side-acc-chev${settingsOpen ? ' open' : ''}`} aria-hidden="true">▸</span>
               <span className="side-acc-title">System Settings</span>
-            </span>
-            <span className="side-acc-right">
-              <span className="side-acc-count">5</span>
             </span>
           </button>
           <div className={`side-acc-body${settingsOpen ? ' open' : ''}`}>

@@ -293,49 +293,59 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
               )}
             </div>
             )}
-            <div className="settings-row">
-              <label>
-                FSL report overdue
-                <div className="help">Number of days before an FSL case triggers an alert.</div>
-              </label>
-              <input type="number" min={1} max={3650} step={1} value={cfg.fslDays}
-                aria-invalid={!!fieldErrors.fslDays} aria-describedby={fieldErrors.fslDays ? 'err-fslDays' : undefined}
-                onChange={e => set('fslDays', Number(e.target.value))} />
-              <span className="settings-unit">days</span>
-              {fieldErrors.fslDays && <div id="err-fslDays" className="field-error" role="alert">{fieldErrors.fslDays}</div>}
-            </div>
-            <div className="settings-row">
-              <label>
-                Expert opinion overdue
-                <div className="help">Number of days before an Expert Opinion case is flagged.</div>
-              </label>
-              <input type="number" min={1} max={3650} step={1} value={cfg.expertDays}
-                aria-invalid={!!fieldErrors.expertDays} aria-describedby={fieldErrors.expertDays ? 'err-expertDays' : undefined}
-                onChange={e => set('expertDays', Number(e.target.value))} />
-              <span className="settings-unit">days</span>
-              {fieldErrors.expertDays && <div id="err-expertDays" className="field-error" role="alert">{fieldErrors.expertDays}</div>}
-            </div>
-            <div className="settings-row">
-              <label>
-                Court-order / disposal overdue
-                <div className="help">Number of days before a case awaiting court order is flagged.</div>
-              </label>
-              <input type="number" min={1} max={3650} step={1} value={cfg.courtDays}
-                aria-invalid={!!fieldErrors.courtDays} aria-describedby={fieldErrors.courtDays ? 'err-courtDays' : undefined}
-                onChange={e => set('courtDays', Number(e.target.value))} />
-              <span className="settings-unit">days</span>
-              {fieldErrors.courtDays && <div id="err-courtDays" className="field-error" role="alert">{fieldErrors.courtDays}</div>}
-            </div>
-            <div className="settings-row">
-              <label>
-                Quarterly inspection cycle
-                <div className="help">Cycle length for the next-due inspection alert.</div>
-              </label>
-              <input type="number" min={1} max={3650} step={1} value={cfg.inspectionCycleDays}
-                aria-invalid={!!fieldErrors.inspectionCycleDays} aria-describedby={fieldErrors.inspectionCycleDays ? 'err-inspectionCycleDays' : undefined}
-                onChange={e => set('inspectionCycleDays', Number(e.target.value))} />
-              <span className="settings-unit">days</span>
-              {fieldErrors.inspectionCycleDays && <div id="err-inspectionCycleDays" className="field-error" role="alert">{fieldErrors.inspectionCycleDays}</div>}
+            <div className="at-list">
+              <div className="at-row">
+                <div className="at-row-text">
+                  <div className="at-row-label">FSL report overdue</div>
+                  <div className="at-row-help">Alert after case stays with FSL.</div>
+                  {fieldErrors.fslDays && <div id="err-fslDays" className="field-error" role="alert">{fieldErrors.fslDays}</div>}
+                </div>
+                <div className="at-input-pill">
+                  <input type="number" min={1} max={3650} step={1} value={cfg.fslDays}
+                    aria-invalid={!!fieldErrors.fslDays} aria-describedby={fieldErrors.fslDays ? 'err-fslDays' : undefined}
+                    onChange={e => set('fslDays', Number(e.target.value))} />
+                  <span>days</span>
+                </div>
+              </div>
+              <div className="at-row">
+                <div className="at-row-text">
+                  <div className="at-row-label">Expert opinion overdue</div>
+                  <div className="at-row-help">Flag pending viscera / expert opinion.</div>
+                  {fieldErrors.expertDays && <div id="err-expertDays" className="field-error" role="alert">{fieldErrors.expertDays}</div>}
+                </div>
+                <div className="at-input-pill">
+                  <input type="number" min={1} max={3650} step={1} value={cfg.expertDays}
+                    aria-invalid={!!fieldErrors.expertDays} aria-describedby={fieldErrors.expertDays ? 'err-expertDays' : undefined}
+                    onChange={e => set('expertDays', Number(e.target.value))} />
+                  <span>days</span>
+                </div>
+              </div>
+              <div className="at-row">
+                <div className="at-row-text">
+                  <div className="at-row-label">Court-order / disposal overdue</div>
+                  <div className="at-row-help">Flag cases awaiting court order.</div>
+                  {fieldErrors.courtDays && <div id="err-courtDays" className="field-error" role="alert">{fieldErrors.courtDays}</div>}
+                </div>
+                <div className="at-input-pill">
+                  <input type="number" min={1} max={3650} step={1} value={cfg.courtDays}
+                    aria-invalid={!!fieldErrors.courtDays} aria-describedby={fieldErrors.courtDays ? 'err-courtDays' : undefined}
+                    onChange={e => set('courtDays', Number(e.target.value))} />
+                  <span>days</span>
+                </div>
+              </div>
+              <div className="at-row">
+                <div className="at-row-text">
+                  <div className="at-row-label">Quarterly inspection cycle</div>
+                  <div className="at-row-help">Cycle length for inspection reminder.</div>
+                  {fieldErrors.inspectionCycleDays && <div id="err-inspectionCycleDays" className="field-error" role="alert">{fieldErrors.inspectionCycleDays}</div>}
+                </div>
+                <div className="at-input-pill">
+                  <input type="number" min={1} max={3650} step={1} value={cfg.inspectionCycleDays}
+                    aria-invalid={!!fieldErrors.inspectionCycleDays} aria-describedby={fieldErrors.inspectionCycleDays ? 'err-inspectionCycleDays' : undefined}
+                    onChange={e => set('inspectionCycleDays', Number(e.target.value))} />
+                  <span>days</span>
+                </div>
+              </div>
             </div>
             {!single && (
             <div className="settings-row">
@@ -351,10 +361,12 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
             )}
           </div>
           {msg && <div className={`form-msg show ${msg.kind}`}>{msg.text}</div>}
-          <div className="form-actions">
-            <button className="btn ghost" onClick={reset} disabled={busy}>Reset</button>
-            <button className="btn ghost" onClick={onClose} disabled={busy}>Close</button>
-            <button className="btn" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+          <div className="at-footer">
+            <button className="btn ghost" onClick={reset} disabled={busy}>Reset Defaults</button>
+            <div className="at-footer-right">
+              <button className="btn ghost" onClick={onClose} disabled={busy}>Cancel</button>
+              <button className="btn" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save Thresholds'}</button>
+            </div>
           </div>
         </>
       )}
@@ -390,69 +402,93 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
       )}
       {activeTab === 'log' && (
         <>
+          <div className="ss5-toolbar">
+            <div className="ss5-toolbar-left">
+              <input
+                className="ss5-filter-input"
+                placeholder="Filter by MM id, name, action, target, details…"
+                value={logFilter}
+                onChange={e => setLogFilter(e.target.value)}
+              />
+            </div>
+            <div className="ss5-toolbar-right">
+              <span className="ss5-pill neutral">{filteredLog.length} / {visibleLog.length} entries</span>
+              {logFilter && (
+                <button type="button" className="btn ghost ss5-btn-sm" onClick={() => setLogFilter('')}>Clear</button>
+              )}
+            </div>
+          </div>
+
           {Object.keys(userSummary).length > 0 && (
-            <div className="audit-summary">
-              <div className="audit-summary-label">Activity by MM Login ID</div>
-              <div className="audit-summary-chips">
-                {Object.entries(userSummary).map(([uid, n]) => (
-                  <button
-                    key={uid}
-                    className={`audit-chip${logFilter.toUpperCase() === uid ? ' active' : ''}`}
-                    onClick={() => setLogFilter(logFilter.toUpperCase() === uid ? '' : uid)}
-                  >
-                    <span className="chip-id">{uid}</span>
-                    <span className="chip-n">{n}</span>
-                  </button>
-                ))}
-              </div>
+            <div className="ss5-chip-row">
+              <button
+                type="button"
+                className={`ss5-chip${!logFilter ? ' active' : ''}`}
+                onClick={() => setLogFilter('')}
+              >
+                All <span className="ss5-chip-n">{visibleLog.length}</span>
+              </button>
+              {Object.entries(userSummary).map(([uid, n]) => (
+                <button
+                  key={uid}
+                  type="button"
+                  className={`ss5-chip${logFilter.toUpperCase() === uid.toUpperCase() ? ' active' : ''}`}
+                  onClick={() => setLogFilter(logFilter.toUpperCase() === uid.toUpperCase() ? '' : uid)}
+                >
+                  <span className="mono">{uid}</span>
+                  <span className="ss5-chip-n">{n}</span>
+                </button>
+              ))}
             </div>
           )}
 
-          <div className="scan-bar">
-            <span className="scan-label">Filter</span>
-            <input
-              placeholder="Filter by MM id, name, action, target, details…"
-              value={logFilter}
-              onChange={e => setLogFilter(e.target.value)}
-            />
-          </div>
-
           {logError && <div className="form-msg show error">{logError}</div>}
 
-          <div className="audit-list">
-            {log === null
-              ? <div className="sub" style={{ padding: 14 }}>Loading…</div>
-              : filteredLog.length === 0
-                ? <div className="sub" style={{ padding: 14, textAlign: 'center' }}>
-                    {visibleLog.length === 0
-                      ? 'No activity yet. Once any MM updates a case, the change will be logged here with their ID.'
-                      : 'No entries match the current filter.'}
-                  </div>
-                : filteredLog.map(e => {
-                    const meta = ACTION_LABELS[e.action] || { label: e.action.toUpperCase(), tone: 'info' };
-                    return (
-                      <div key={e.id} className={`audit-row tone-${meta.tone}`}>
-                        <div className="audit-row-left">
-                          <span className={`audit-action tone-${meta.tone}`}>{meta.label}</span>
-                          <span className="audit-target">{e.target || '—'}</span>
-                        </div>
-                        <div className="audit-row-right">
-                          <span className="audit-detail">{e.details}</span>
-                        </div>
-                        <div className="audit-row-foot">
-                          <span className="audit-user">
-                            <span className="audit-user-id">{e.userId}</span>
-                            <span className="audit-user-name">{e.userName}</span>
-                          </span>
-                          <span className="audit-time">{fmtTime(e.timestamp)}</span>
-                        </div>
-                      </div>
-                    );
-                  })
-            }
+          <div className="ss5-card">
+            <div className="ss5-table-wrap" style={{ maxHeight: 460, overflowY: 'auto' }}>
+              {log === null ? (
+                <div className="ss5-empty">Loading…</div>
+              ) : filteredLog.length === 0 ? (
+                <div className="ss5-empty">
+                  {visibleLog.length === 0
+                    ? 'No activity yet. Once any MM updates a case, the change will be logged here with their ID.'
+                    : 'No entries match the current filter.'}
+                </div>
+              ) : (
+                <table className="ss5-tbl">
+                  <thead>
+                    <tr>
+                      <th>Action</th>
+                      <th>Target</th>
+                      <th>Details</th>
+                      <th>Officer (ID)</th>
+                      <th>Time</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredLog.map(e => {
+                      const meta = ACTION_LABELS[e.action] || { label: e.action.toUpperCase(), tone: 'info' };
+                      const pillTone = meta.tone === 'critical' ? 'bad' : meta.tone;
+                      return (
+                        <tr key={e.id}>
+                          <td className="nowrap"><span className={`ss5-pill ${pillTone}`}>{meta.label}</span></td>
+                          <td className="mono nowrap" style={{ fontWeight: 600, color: 'var(--ink-navy)' }}>{e.target || '—'}</td>
+                          <td style={{ maxWidth: 320 }}>{e.details}</td>
+                          <td className="nowrap">
+                            <b>{e.userName || '—'}</b>{' '}
+                            <span className="mono" style={{ color: 'var(--slate-soft)' }}>{e.userId}</span>
+                          </td>
+                          <td className="mono nowrap" style={{ color: 'var(--slate-soft)' }}>{fmtTime(e.timestamp)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
           </div>
 
-          <div className="form-actions">
+          <div className="form-actions" style={{ marginTop: 10 }}>
             <button className="btn ghost" onClick={onClose}>Close</button>
           </div>
         </>
@@ -569,178 +605,149 @@ function BackupTabContent({ backup, backupLog, busy, msg, onRun }: {
     const folderId = folderUrl.split('/folders/')[1] || '';
     const retentionDays = backup?.retentionDays ?? 10;
     const schedule = backup?.schedule || '14:10 daily';
+    const lastTone = !last ? '' : last.status === 'success' ? 'ok' : last.status === 'failed' ? 'fail' : 'run';
+    void lastClass;
     return (
       <div>
-        <div className="sub" style={{ marginBottom: 12 }}>
-          Daily backup of the full case register (PostgreSQL). A gzipped
-          <code> pg_dump</code> of every table is uploaded to Google Drive as
-          <code> backup-YYYY-MM-DD-HHMM.sql.gz</code>. Files older than
-          <b> {retentionDays} days</b> are auto-pruned. Configure retention via
-          <code> BACKUP_RETENTION_DAYS</code>. See <code>docs/BACKUP_DAILY.md</code> for setup.
+        <div className="ss5-toolbar">
+          <div className="ss5-sub" style={{ margin: 0, flex: '1 1 280px' }}>
+            Daily gzipped PostgreSQL dump uploaded to Google Drive · files older than <b>{retentionDays} days</b> auto-pruned.
+          </div>
+          <div className="ss5-toolbar-right">
+            <button className="btn ghost ss5-btn-sm" onClick={loadArchives} disabled={archLoading}>
+              {archLoading ? 'Loading…' : '↻ Refresh archives'}
+            </button>
+            <button className="btn ss5-btn-sm" onClick={onRun} disabled={busy}>
+              {busy ? 'Running…' : '▶ Run backup now'}
+            </button>
+          </div>
         </div>
 
-        <div className="backup-card">
-          <div className="row">
-            <div>
-              <div className="k">Last backup</div>
-              <div className={`v ${lastClass}`} style={{ fontSize: 14 }}>
-                {last ? `${fmtTime(last.timestamp || last.finishedAt)} — ${
-                  last.status === 'success' ? 'Success' :
-                  last.status === 'failed'  ? 'Failed'  :
-                  last.status === 'running' ? 'Running…' : 'Unknown'
-                }` : 'No backups yet'}
+        <div className="ss5-stat-strip">
+          <div className="ss5-stat">
+            <div className="ss5-stat-k">Last backup</div>
+            <div className={`ss5-stat-v ${lastTone}`}>
+              {last
+                ? `${last.status === 'success' ? 'Success' : last.status === 'failed' ? 'Failed' : 'Running…'}`
+                : 'No backups yet'}
+            </div>
+            {last && (
+              <div style={{ fontSize: 10.5, color: 'var(--slate-soft)', marginTop: 2 }}>
+                {fmtTime(last.timestamp || last.finishedAt)}
               </div>
-              {last?.fileName && (
-                <div className="v" style={{ fontSize: 11, color: 'var(--slate-soft)' }}>
-                  📄{' '}
-                  <a
-                    href={last.fileUrl || `${folderUrl}/${last.fileName}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{ color: 'var(--ink-navy)' }}
-                  >
-                    {last.fileName}
-                  </a>
-                </div>
+            )}
+          </div>
+          <div className="ss5-stat">
+            <div className="ss5-stat-k">Schedule</div>
+            <div className="ss5-stat-v" style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 12.5 }}>{schedule}</div>
+          </div>
+          <div className="ss5-stat">
+            <div className="ss5-stat-k">Total runs</div>
+            <div className="ss5-stat-v" style={{ fontFamily: 'IBM Plex Mono, monospace' }}>{backup?.totalRuns ?? 0}</div>
+          </div>
+          <div className="ss5-stat">
+            <div className="ss5-stat-k">Drive folder</div>
+            <div className="ss5-stat-v" style={{ fontSize: 12 }}>
+              <a href={folderUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--ink-navy)' }}>
+                {folderId ? `${folderId.slice(0, 12)}…` : 'e-Malkhana Backups'} ↗
+              </a>
+            </div>
+          </div>
+        </div>
+
+        {last?.error && <div className="form-msg show error" style={{ marginBottom: 8 }}>{last.error}</div>}
+        {msg && <div className={`form-msg show ${msg.kind}`} style={{ marginBottom: 8 }}>{msg.text}</div>}
+        {archMsg && <div className={`form-msg show ${archMsg.kind}`} style={{ marginBottom: 8 }}>{archMsg.text}</div>}
+
+        <div className="ss5-grid-2">
+          <div className="ss5-card">
+            <div className="ss5-card-head">
+              <h4>Recent runs <span className="ss5-pill neutral">{backupLog.length}</span></h4>
+            </div>
+            <div className="ss5-table-wrap">
+              {backupLog.length === 0 ? (
+                <div className="ss5-empty">No backup attempts recorded yet.</div>
+              ) : (
+                <table className="ss5-tbl">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Status</th>
+                      <th>Size</th>
+                      <th>Dur</th>
+                      <th>File</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {backupLog.map((e: any) => (
+                      <tr key={e.id}>
+                        <td className="mono nowrap">{fmtTime(e.timestamp || e.finishedAt)}</td>
+                        <td className="nowrap">
+                          <span className={`ss5-pill ${
+                            e.status === 'success' ? 'good' :
+                            e.status === 'failed'  ? 'bad'  : 'warn'
+                          }`}>{e.status}</span>
+                        </td>
+                        <td className="mono nowrap">{e.sizeBytes ? `${(e.sizeBytes / 1024).toFixed(1)} KB` : '—'}</td>
+                        <td className="mono nowrap">{e.durationMs ? `${(e.durationMs / 1000).toFixed(1)}s` : '—'}</td>
+                        <td className="mono" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {e.fileName
+                            ? <a href={e.fileUrl || `${folderUrl}/${e.fileName}`} target="_blank" rel="noreferrer" style={{ color: 'var(--ink-navy)' }}>{e.fileName}</a>
+                            : e.error ? <span style={{ color: 'var(--seal-red)' }}>{e.error}</span> : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               )}
-              {last?.error && <div className="v" style={{ fontSize: 11, color: 'var(--seal-red)' }}>{last.error}</div>}
-            </div>
-            <div style={{ flex: '0 0 auto', minWidth: 220, textAlign: 'right' }}>
-              <button className="btn" onClick={onRun} disabled={busy}>
-                {busy ? 'Running…' : '▶ Run backup now'}
-              </button>
-              <div style={{ fontSize: 10.5, color: 'var(--slate-soft)', marginTop: 6, maxWidth: 240, textAlign: 'left' }}>
-                Backup runs automatically from the operator laptop daily at 14:10. Manual trigger here works too (pure-SQL dump to Drive).
-              </div>
             </div>
           </div>
-          <div className="row">
-            <div>
-              <div className="k">Schedule</div>
-              <div className="v" style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 12 }}>{schedule}</div>
+
+          <div className="ss5-card">
+            <div className="ss5-card-head">
+              <h4>Restore from Archive <span className="ss5-pill neutral">{archives.length}</span></h4>
             </div>
-            <div>
-              <div className="k">Transport</div>
-              <div className="v">Google Drive</div>
-            </div>
-            <div>
-              <div className="k">Total runs</div>
-              <div className="v">{backup?.totalRuns ?? 0}</div>
+            <div className="ss5-table-wrap">
+              {archives.length === 0 ? (
+                <div className="ss5-empty">No archives loaded. Click <b>↻ Refresh archives</b> to query Google Drive.</div>
+              ) : (
+                <table className="ss5-tbl">
+                  <thead>
+                    <tr>
+                      <th>Archive</th>
+                      <th>Size</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {archives.map((f: any) => (
+                      <tr key={f.name}>
+                        <td className="mono" title={f.modTime} style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {f.name}
+                        </td>
+                        <td className="mono nowrap">{f.sizeBytes ? `${(f.sizeBytes / 1024).toFixed(1)} KB` : '—'}</td>
+                        <td className="nowrap">
+                          <span className="actions">
+                            <a className="btn ghost ss5-btn-sm" href={api.backupDownloadUrl(f.name)} title="Download .sql.gz">↓</a>
+                            <button className="btn ghost ss5-btn-sm"
+                              disabled={busyFile === f.name || !restoreSupported}
+                              title={restoreSupported ? 'Load into staging schema' : 'Restore only available on operator laptop'}
+                              onClick={() => restore(f.name)}>↺</button>
+                            <button className="btn ghost ss5-btn-sm danger"
+                              disabled={busyFile === f.name}
+                              onClick={() => del(f.name)}>Del</button>
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
-          <div className="row" style={{ marginTop: 8 }}>
-            <div>
-              <div className="k">Drive folder</div>
-              <div className="v" style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 11 }}>
-                <a href={folderUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--ink-navy)' }}>
-                  📁 {folderId || 'e-Malkhana Backups'} ↗
-                </a>
-              </div>
-            </div>
-          </div>
-          {msg && <div className={`form-msg show ${msg.kind}`} style={{ marginTop: 8 }}>{msg.text}</div>}
         </div>
-
-      <h3 style={{ fontFamily: 'Rajdhani, sans-serif', color: 'var(--ink-navy)', fontSize: 14, margin: '12px 0 8px' }}>
-        Recent runs <span className="audit-tab-count">{backupLog.length}</span>
-      </h3>
-      {backupLog.length === 0 ? (
-        <div className="sub">No backup attempts recorded yet. The first daily run will populate this table.</div>
-      ) : (
-        <table className="audit-log-table">
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Status</th>
-              <th>File</th>
-              <th>Size</th>
-              <th>Duration</th>
-              <th>Notes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {backupLog.map((e: any) => (
-              <tr key={e.id}>
-                <td className="fir">{fmtTime(e.timestamp || e.finishedAt)}</td>
-                <td>
-                  <span className={`stamp ${
-                    e.status === 'success' ? 'malkhana' :
-                    e.status === 'failed'  ? 'disposed' :
-                    'expert'
-                  }`}>{e.status}</span>
-                </td>
-                <td style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 11 }}>
-                  {e.fileName
-                    ? <a href={e.fileUrl || `${folderUrl}/${e.fileName}`} target="_blank" rel="noreferrer" style={{ color: 'var(--ink-navy)' }}>{e.fileName}</a>
-                    : '—'}
-                </td>
-                <td style={{ fontSize: 11.5, color: 'var(--slate-soft)' }}>
-                  {e.sizeBytes ? `${(e.sizeBytes / 1024).toFixed(1)} KB` : '—'}
-                </td>
-                <td style={{ fontSize: 11.5, color: 'var(--slate-soft)' }}>
-                  {e.durationMs ? `${(e.durationMs / 1000).toFixed(1)}s` : '—'}
-                </td>
-                <td style={{ fontSize: 11.5, color: 'var(--slate-soft)' }}>
-                  {e.error ? <span style={{ color: 'var(--seal-red)' }}>{e.error}</span> : '—'}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-
-      {/* ===== Restore from Archive ===== */}
-      <h3 style={{ fontFamily: 'Rajdhani, sans-serif', color: 'var(--ink-navy)', fontSize: 14, margin: '18px 0 8px' }}>
-        Restore from Archive <span className="audit-tab-count">{archives.length}</span>
-        <button className="btn ghost" style={{ float: 'right', fontSize: 11, padding: '3px 10px' }}
-          onClick={loadArchives} disabled={archLoading}>
-          {archLoading ? 'Loading…' : '↻ Refresh list'}
-        </button>
-      </h3>
-      <div className="sub" style={{ marginBottom: 8 }}>
-        Archives are stored in Google Drive (rclone). <b>Download</b> fetches the <code>.sql.gz</code>;
-        <b>Revert ↺</b> loads it into a staging schema for inspection (live data is never touched);
-        <b>Delete 🗑️</b> removes it from Drive. Promote-from-staging is done on the operator laptop.
       </div>
-      {archMsg && <div className={`form-msg show ${archMsg.kind}`} style={{ marginBottom: 8 }}>{archMsg.text}</div>}
-      {archives.length === 0 ? (
-        <div className="sub">No archives found. Click "↻ Refresh list" to query the Drive folder, or run a backup first.</div>
-      ) : (
-        <table className="audit-log-table">
-          <thead>
-            <tr>
-              <th>Archive</th>
-              <th>Size</th>
-              <th>Modified (IST)</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {archives.map((f: any) => (
-              <tr key={f.name}>
-                <td style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 11 }}>{f.name}</td>
-                <td style={{ fontSize: 11.5, color: 'var(--slate-soft)' }}>
-                  {f.sizeBytes ? `${(f.sizeBytes / 1024).toFixed(1)} KB` : '—'}
-                </td>
-                <td style={{ fontSize: 11.5, color: 'var(--slate-soft)' }}>{f.modTime}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>
-                  <a className="btn ghost" style={{ fontSize: 11, padding: '3px 9px', marginRight: 6 }}
-                    href={api.backupDownloadUrl(f.name)}>⬇️ Download</a>
-                  <button className="btn ghost" style={{ fontSize: 11, padding: '3px 9px', marginRight: 6 }}
-                    disabled={busyFile === f.name || !restoreSupported}
-                    title={restoreSupported ? 'Load into staging schema' : 'Restore only available on operator laptop'}
-                    onClick={() => restore(f.name)}>↺ Revert</button>
-                  <button className="btn ghost" style={{ fontSize: 11, padding: '3px 9px', color: 'var(--seal-red)' }}
-                    disabled={busyFile === f.name}
-                    onClick={() => del(f.name)}>🗑️ Delete</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </div>
-  );
+    );
 }
 // =============================================================
 // Live Data tab — developer power: search + modify case-property rows
@@ -1336,91 +1343,131 @@ function DailySubmissionsTab() {
 
           return (
           <div>
-          <div className="sub" style={{ marginBottom: 12 }}>
-            <b>Category of Item</b> master — add a category, rename it, or delete it. Inside each
-            category, add / edit / remove / reorder the <b>columns</b> (fields) the MM fills at
-            registration. Changes apply immediately to new registrations.
-          </div>
-
-          {/* category tabs */}
-          <div className="itemtype-tabs">
-            {cats.map(c => (
-              <button key={c.id} type="button"
-                className={`itemtype-tab${tab === c.id ? ' active' : ''}`}
-                onClick={() => setTab(c.id)} disabled={busy}>
-                <span className="itemtype-tab-name">{c.label}</span>
-              </button>
-            ))}
-            <button type="button" className="itemtype-tab add-tab" onClick={openAddCat} disabled={busy} title="Add a new category">+ Add category</button>
-          </div>
-
-          {loading && <div className="sub" style={{ padding: 12 }}>Loading categories…</div>}
-
-          {!loading && active && (
-            <>
-              {/* edit / delete / reorder the active category */}
-              <div className="itemtype-section-head">
-                <b>{active.label}</b>
-                <span className="itemtype-count">{(active.fields || []).length} column{(active.fields || []).length === 1 ? '' : 's'}</span>
-                <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-                  {(() => {
-                    // Same-section neighbours for ↑↓ enable/disable state.
-                    const inSection = cats
-                      .filter(x => x.sectionLetter === active.sectionLetter)
-                      .slice()
-                      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id.localeCompare(b.id));
-                    const i = inSection.findIndex(x => x.id === active.id);
-                    const atTop = i <= 0;
-                    const atBottom = i < 0 || i >= inSection.length - 1;
-                    return (
-                      <>
-                        <button type="button" className="icon-btn tiny" title="Move category up" onClick={() => moveCat(active, -1)} disabled={busy || atTop}>↑</button>
-                        <button type="button" className="icon-btn tiny" title="Move category down" onClick={() => moveCat(active, 1)} disabled={busy || atBottom}>↓</button>
-                        <button type="button" className="icon-btn tiny" title="Edit category" onClick={() => openEditCat(active)} disabled={busy}>✎</button>
-                        <button type="button" className="icon-btn tiny" title="Delete category"
-                          onClick={() => deleteCat(active)} disabled={busy}
-                          style={{ color: 'var(--seal-red)', borderColor: 'var(--seal-red)' }}>×</button>
-                      </>
-                    );
-                  })()}
-                </span>
+            <div className="ss5-toolbar">
+              <div className="ss5-sub" style={{ margin: 0, flex: '1 1 280px' }}>
+                Manage <b>Category of Item</b> master &amp; registration fields. Changes apply immediately.
               </div>
+              <div className="ss5-toolbar-right">
+                <button type="button" className="btn ghost ss5-btn-sm" onClick={openAddCat} disabled={busy}>+ Add Category</button>
+                {active && (
+                  <button type="button" className="btn ss5-btn-sm" onClick={openAddField} disabled={busy}>+ Add Field</button>
+                )}
+              </div>
+            </div>
 
-              <div className="itemtype-row" style={{ background: 'rgba(162,62,44,0.04)', marginBottom: 8 }}>
-                <div className="itemtype-row-name">
-                  <span style={{ fontSize: 12, color: 'var(--slate-soft)' }}>Sub-Type label</span>
-                  <input value={active.subTypeLabel || '—'} disabled readOnly />
-                  <span style={{ fontSize: 12, color: 'var(--slate-soft)' }}>Sub-Types ({(active.subTypes || []).join(', ') || '—'}) · Section {active.sectionLetter}</span>
+            <div className="ss5-chip-row">
+              {cats.map(c => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={`ss5-chip${tab === c.id ? ' active' : ''}`}
+                  onClick={() => setTab(c.id)}
+                  disabled={busy}
+                >
+                  <span>{c.label}</span>
+                  <span className="ss5-chip-n">{(c.fields || []).length}</span>
+                </button>
+              ))}
+            </div>
+
+            {loading && <div className="ss5-empty">Loading categories…</div>}
+
+            {!loading && active && (
+              <div className="ss5-card">
+                <div className="ss5-card-head">
+                  <h4>
+                    <span className="ss5-letter" style={{ width: 20, height: 20, fontSize: 11 }}>{active.sectionLetter}</span>
+                    {active.label}
+                    <span className="ss5-pill neutral">{(active.fields || []).length} field{(active.fields || []).length === 1 ? '' : 's'}</span>
+                  </h4>
+                  <div className="actions">
+                    {(() => {
+                      const inSection = cats
+                        .filter(x => x.sectionLetter === active.sectionLetter)
+                        .slice()
+                        .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id.localeCompare(b.id));
+                      const i = inSection.findIndex(x => x.id === active.id);
+                      const atTop = i <= 0;
+                      const atBottom = i < 0 || i >= inSection.length - 1;
+                      return (
+                        <>
+                          <button type="button" className="ss5-btn-icon" title="Move category up" onClick={() => moveCat(active, -1)} disabled={busy || atTop}>↑</button>
+                          <button type="button" className="ss5-btn-icon" title="Move category down" onClick={() => moveCat(active, 1)} disabled={busy || atBottom}>↓</button>
+                          <button type="button" className="btn ghost ss5-btn-sm" onClick={() => openEditCat(active)} disabled={busy}>Edit Category</button>
+                          <button type="button" className="btn ghost ss5-btn-sm danger" onClick={() => deleteCat(active)} disabled={busy}>Delete</button>
+                        </>
+                      );
+                    })()}
+                  </div>
+                </div>
+
+                <div className="ss5-meta-line">
+                  <span>Sub-Type: <b>{active.subTypeLabel || '—'}</b></span>
+                  <span>Options: <b>{(active.subTypes || []).join(', ') || '—'}</b></span>
+                  <span>Section: <b>Part {active.sectionLetter}</b></span>
+                </div>
+
+                <div className="ss5-table-wrap">
+                  {(active.fields || []).length === 0 ? (
+                    <div className="ss5-empty">No columns yet — click <b>+ Add Field</b> to add the first one.</div>
+                  ) : (
+                    <table className="ss5-tbl">
+                      <thead>
+                        <tr>
+                          <th style={{ width: 38 }}>#</th>
+                          <th>Field Label</th>
+                          <th>Key</th>
+                          <th>Type</th>
+                          <th>Required</th>
+                          <th>Unit / Options</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(active.fields || []).map((f, i) => (
+                          <tr key={f.key}>
+                            <td className="mono">{i + 1}</td>
+                            <td>
+                              <b style={{ color: 'var(--ink-navy)' }}>{f.label}</b>
+                              {f.placeholder && <div style={{ fontSize: 10.5, color: 'var(--slate-soft)' }}>{f.placeholder}</div>}
+                            </td>
+                            <td className="mono">{f.key}</td>
+                            <td><span className={`ss5-pill ${f.type === 'select' ? 'info' : 'neutral'}`}>{f.type}</span></td>
+                            <td>{f.required ? <span className="ss5-pill good">Yes</span> : <span className="ss5-pill neutral">No</span>}</td>
+                            <td style={{ fontSize: 11, color: 'var(--slate-soft)' }}>
+                              {f.unit || (f.options && f.options.length ? f.options.join(' / ') : '—')}
+                            </td>
+                            <td className="nowrap">
+                              <span className="actions">
+                                <button type="button" className="ss5-btn-icon" title="Move up" onClick={() => moveField(f, -1)} disabled={busy || i === 0}>↑</button>
+                                <button type="button" className="ss5-btn-icon" title="Move down" onClick={() => moveField(f, 1)} disabled={busy || i === (active.fields || []).length - 1}>↓</button>
+                                <button type="button" className="btn ghost ss5-btn-sm" onClick={() => openEditField(f)} disabled={busy}>Edit</button>
+                                <button type="button" className="btn ghost ss5-btn-sm danger" onClick={() => deleteField(f)} disabled={busy}>Del</button>
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
                 </div>
               </div>
+            )}
 
-              <div className="itemtype-list">
-                {(active.fields || []).length === 0 && !fieldDraft && (
-                  <div className="sub" style={{ padding: 16, textAlign: 'center' }}>No columns yet — add the first one below.</div>
-                )}
-                {(active.fields || []).map((f, i) => (
-                  <div key={f.key} className="itemtype-row">
-                    <div className="itemtype-row-name">
-                      <input value={f.label} disabled readOnly />
-                      <span className="itemtype-case-badge">{f.type}{f.unit ? ` · ${f.unit}` : ''}{f.options ? ` · ${(f.options).join(' / ')}` : ''}{f.required ? ' · REQUIRED' : ''}</span>
-                      {f.placeholder && <span style={{ fontSize: 12, color: 'var(--slate-soft)' }}>placeholder: {f.placeholder}</span>}
-                    </div>
-                    <div className="itemtype-row-actions">
-                      <button type="button" className="icon-btn" title="Move up" onClick={() => moveField(f, -1)} disabled={busy || i === 0}>↑</button>
-                      <button type="button" className="icon-btn" title="Move down" onClick={() => moveField(f, 1)} disabled={busy || i === (active.fields || []).length - 1}>↓</button>
-                      <button type="button" className="icon-btn" title="Edit" onClick={() => openEditField(f)} disabled={busy}>✎</button>
-                      <button type="button" className="icon-btn" title="Delete" onClick={() => deleteField(f)} disabled={busy}
-                        style={{ color: 'var(--seal-red)', borderColor: 'var(--seal-red)' }}>×</button>
-                    </div>
+            {fieldDraft && active && (
+              <div className="ss5-drawer">
+                <div className="ss5-toolbar" style={{ marginBottom: 0 }}>
+                  <b style={{ fontSize: 12.5, color: 'var(--ink-navy)' }}>{fieldDraft.key ? `Edit field — ${fieldDraft.label || fieldDraft.key}` : `+ Add field to ${active.label}`}</b>
+                  <div className="actions">
+                    <button className="btn ghost ss5-btn-sm" type="button" onClick={() => setFieldDraft(null)} disabled={busy}>Cancel</button>
+                    <button className="btn ss5-btn-sm" type="button" onClick={saveField} disabled={busy}>{busy ? 'Saving…' : 'Save Field'}</button>
                   </div>
-                ))}
-              </div>
-
-              {fieldDraft && (
-                <div className="itemtype-add" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
-                  <div className="sub" style={{ margin: 0 }}>{fieldDraft.key ? 'Edit column' : `+ Add column to ${active.label}`}</div>
-                  <input value={fieldDraft.label} onChange={e => setFieldDraft(d => d && { ...d, label: e.target.value })} placeholder="Column label e.g. Gross Weight" />
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                </div>
+                <div className="ss5-drawer-grid">
+                  <label>Field Label
+                    <input value={fieldDraft.label} onChange={e => setFieldDraft(d => d && { ...d, label: e.target.value })} placeholder="e.g. Gross Weight" />
+                  </label>
+                  <label>Input Type
                     <select value={fieldDraft.type} onChange={e => setFieldDraft(d => d && { ...d, type: e.target.value as any })}>
                       <option value="text">Text</option>
                       <option value="number">Number</option>
@@ -1428,78 +1475,73 @@ function DailySubmissionsTab() {
                       <option value="date">Date</option>
                       <option value="time">Time</option>
                     </select>
-                    <input value={fieldDraft.unit} onChange={e => setFieldDraft(d => d && { ...d, unit: e.target.value })} placeholder="Unit e.g. g/kg, Rs., ml" />
-                  </div>
-                  {fieldDraft.type === 'select' && (
-                    <input value={fieldDraft.options} onChange={e => setFieldDraft(d => d && { ...d, options: e.target.value })} placeholder="Comma-separated options e.g. Cash, Fake Currency, Papers" />
-                  )}
-                  <input value={fieldDraft.placeholder} onChange={e => setFieldDraft(d => d && { ...d, placeholder: e.target.value })} placeholder="Placeholder hint (optional) e.g. e.g. 250 g / 1.2 kg" />
-                  <label className="itemtype-check" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--slate-soft)' }}>
-                    <input type="checkbox" checked={fieldDraft.required} onChange={e => setFieldDraft(d => d && { ...d, required: e.target.checked })} />
-                    <span>Make this column <b style={{ color: 'var(--ink)' }}>required</b> at registration</span>
                   </label>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <button className="btn" type="button" onClick={saveField} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-                    <button className="btn ghost" type="button" onClick={() => setFieldDraft(null)} disabled={busy}>Cancel</button>
-                  </div>
+                  <label>Unit (optional)
+                    <input value={fieldDraft.unit} onChange={e => setFieldDraft(d => d && { ...d, unit: e.target.value })} placeholder="e.g. g/kg, Rs., ml" />
+                  </label>
+                  <label>Placeholder hint (optional)
+                    <input value={fieldDraft.placeholder} onChange={e => setFieldDraft(d => d && { ...d, placeholder: e.target.value })} placeholder="e.g. 250 g / 1.2 kg" />
+                  </label>
                 </div>
-              )}
-
-              {!fieldDraft && (
-                <div className="itemtype-add">
-                  <div className="sub" style={{ margin: 0, flex: '0 0 auto', paddingRight: 8 }}>+ Add column to {active.label}</div>
-                  <button className="btn" type="button" onClick={openAddField} disabled={busy}>Add</button>
-                </div>
-              )}
-            </>
-          )}
-
-          {/* category add / edit sheet */}
-          {catDraft && (
-            <div className="itemtype-add" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, marginTop: 12 }}>
-              <div className="sub" style={{ margin: 0 }}>{catDraft.id ? 'Edit category' : 'Add new category'}</div>
-              <input value={catDraft.label} onChange={e => setCatDraft(d => d && { ...d, label: e.target.value })} placeholder="Category label e.g. Explosives" />
-              <label className="sub" style={{ margin: 0 }}>Malkhana Section</label>
-              <select value={catDraft.sectionLetter} onChange={e => setCatDraft(d => d && { ...d, sectionLetter: e.target.value })}>
-                {SECTION_LETTERS.map(l => <option key={l} value={l}>{l}</option>)}
-              </select>
-              <input value={catDraft.subTypeLabel} onChange={e => setCatDraft(d => d && { ...d, subTypeLabel: e.target.value })} placeholder="Sub-Type label (optional) e.g. Explosive Type" />
-              <select value={catDraft.subTypeControl} onChange={e => setCatDraft(d => d && { ...d, subTypeControl: e.target.value as any })}>
-                <option value="select">Sub-Type as dropdown</option>
-                <option value="radio">Sub-Type as radio</option>
-              </select>
-
-              {/* Sub-Types: row-by-row editor (add / edit / delete / reorder) */}
-              <div style={{ borderTop: '1px dashed rgba(0,0,0,0.12)', paddingTop: 8, marginTop: 4 }}>
-                <div className="sub" style={{ margin: 0, marginBottom: 6 }}>Sub-Types ({catDraft.subTypes.length})</div>
-                {catDraft.subTypes.length === 0 && (
-                  <div className="sub" style={{ fontSize: 12, padding: '4px 0', color: 'var(--slate-soft)' }}>No sub-types yet — leave empty if this category doesn't need a Type field.</div>
+                {fieldDraft.type === 'select' && (
+                  <label>Dropdown options (comma-separated)
+                    <input value={fieldDraft.options} onChange={e => setFieldDraft(d => d && { ...d, options: e.target.value })} placeholder="e.g. Cash, Fake Currency, Papers" />
+                  </label>
                 )}
-                {catDraft.subTypes.map((s, i) => (
-                  <div key={i} className="itemtype-row" style={{ padding: '4px 6px' }}>
-                    <div className="itemtype-row-name" style={{ gap: 6 }}>
-                      <span style={{ minWidth: 22, color: 'var(--slate-soft)', fontSize: 11 }}>#{i + 1}</span>
-                      <input value={s} onChange={e => patchSubType(i, e.target.value)} placeholder={`Sub-Type ${i + 1} e.g. Heroin`} />
-                    </div>
-                    <div className="itemtype-row-actions">
-                      <button type="button" className="icon-btn" title="Move up" disabled={i === 0} onClick={() => moveSubType(i, -1)}>↑</button>
-                      <button type="button" className="icon-btn" title="Move down" disabled={i === catDraft.subTypes.length - 1} onClick={() => moveSubType(i, 1)}>↓</button>
-                      <button type="button" className="icon-btn" title="Delete sub-type" onClick={() => deleteSubType(i)}
-                        style={{ color: 'var(--seal-red)', borderColor: 'var(--seal-red)' }}>×</button>
-                    </div>
+                <label style={{ flexDirection: 'row', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={fieldDraft.required} onChange={e => setFieldDraft(d => d && { ...d, required: e.target.checked })} />
+                  <span>Required at registration</span>
+                </label>
+              </div>
+            )}
+
+            {catDraft && (
+              <div className="ss5-drawer">
+                <div className="ss5-toolbar" style={{ marginBottom: 0 }}>
+                  <b style={{ fontSize: 12.5, color: 'var(--ink-navy)' }}>{catDraft.id ? `Edit category — ${catDraft.label}` : 'Add new category'}</b>
+                  <div className="actions">
+                    <button className="btn ghost ss5-btn-sm" type="button" onClick={() => setCatDraft(null)} disabled={busy}>Cancel</button>
+                    <button className="btn ss5-btn-sm" type="button" onClick={saveCat} disabled={busy}>{busy ? 'Saving…' : 'Save Category'}</button>
                   </div>
-                ))}
-                <button type="button" className="btn ghost small" onClick={addSubType} disabled={busy} style={{ marginTop: 6 }}>+ Add sub-type</button>
+                </div>
+                <div className="ss5-drawer-grid">
+                  <label>Category Label
+                    <input value={catDraft.label} onChange={e => setCatDraft(d => d && { ...d, label: e.target.value })} placeholder="e.g. Explosives" />
+                  </label>
+                  <label>Malkhana Section
+                    <select value={catDraft.sectionLetter} onChange={e => setCatDraft(d => d && { ...d, sectionLetter: e.target.value })}>
+                      {SECTION_LETTERS.map(l => <option key={l} value={l}>Part {l}</option>)}
+                    </select>
+                  </label>
+                  <label>Sub-Type Label (optional)
+                    <input value={catDraft.subTypeLabel} onChange={e => setCatDraft(d => d && { ...d, subTypeLabel: e.target.value })} placeholder="e.g. Explosive Type" />
+                  </label>
+                  <label>Sub-Type Control
+                    <select value={catDraft.subTypeControl} onChange={e => setCatDraft(d => d && { ...d, subTypeControl: e.target.value as any })}>
+                      <option value="select">Dropdown</option>
+                      <option value="radio">Radio</option>
+                    </select>
+                  </label>
+                </div>
+                <div style={{ borderTop: '1px dashed var(--line)', paddingTop: 8 }}>
+                  <div className="ss5-toolbar" style={{ marginBottom: 6 }}>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--slate-soft)', textTransform: 'uppercase' }}>Sub-Types ({catDraft.subTypes.length})</span>
+                    <button type="button" className="btn ghost ss5-btn-sm" onClick={addSubType} disabled={busy}>+ Add sub-type</button>
+                  </div>
+                  {catDraft.subTypes.map((s, i) => (
+                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                      <span className="mono" style={{ fontSize: 10.5, color: 'var(--slate-soft)', width: 22 }}>#{i + 1}</span>
+                      <input className="ss5-inline-input" value={s} onChange={e => patchSubType(i, e.target.value)} placeholder={`Sub-Type ${i + 1}`} />
+                      <button type="button" className="ss5-btn-icon" disabled={i === 0} onClick={() => moveSubType(i, -1)}>↑</button>
+                      <button type="button" className="ss5-btn-icon" disabled={i === catDraft.subTypes.length - 1} onClick={() => moveSubType(i, 1)}>↓</button>
+                      <button type="button" className="ss5-btn-icon danger" onClick={() => deleteSubType(i)}>×</button>
+                    </div>
+                  ))}
+                </div>
               </div>
+            )}
 
-              <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                <button className="btn" type="button" onClick={saveCat} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-                <button className="btn ghost" type="button" onClick={() => setCatDraft(null)} disabled={busy}>Cancel</button>
-              </div>
-            </div>
-          )}
-
-          {msg && <div className={`form-msg show ${msg.kind}`} style={{ marginTop: 8 }}>{msg.text}</div>}
+            {msg && <div className={`form-msg show ${msg.kind}`} style={{ marginTop: 8 }}>{msg.text}</div>}
           </div>
           );
           }
@@ -2075,33 +2117,38 @@ function MovementTypesManager() {
   }
 
   if (rows === null) {
-    return <div className="sub">Loading movement types…</div>;
+    return <div className="ss5-empty">Loading movement types…</div>;
   }
+  void renderRow;
 
   return (
-    <div className="settings-list-wrap">
-      <div className="settings-list-head">
-        <div className="settings-list-actions">
-          <label className="settings-toggle">
+    <div>
+      <div className="ss5-toolbar">
+        <div className="ss5-sub" style={{ margin: 0, flex: '1 1 260px' }}>
+          Configure Move-to-status vocabulary and allowed transition flow.
+        </div>
+        <div className="ss5-toolbar-right">
+          <label className="settings-toggle" style={{ fontSize: 12 }}>
             <input type="checkbox" checked={showInactive} onChange={e => setShowInactive(e.target.checked)} />
             Show inactive
           </label>
-          <button type="button" className="btn sm" onClick={startCreate} disabled={busy || !!creating}>+ Add movement type</button>
+          <button type="button" className="btn ghost ss5-btn-sm" onClick={reload} disabled={busy}>↻ Refresh</button>
+          <button type="button" className="btn ss5-btn-sm" onClick={startCreate} disabled={busy || !!creating}>+ Add movement type</button>
         </div>
       </div>
 
-      {msg && <div className={`form-msg show ${msg.kind}`}>{msg.text}</div>}
+      {msg && <div className={`form-msg show ${msg.kind}`} style={{ marginBottom: 8 }}>{msg.text}</div>}
 
       {creating && (
-        <div className="settings-row create">
-          <div className="settings-row-head">
-            <div className="settings-row-title"><b>New movement type</b></div>
-            <div className="settings-row-actions">
-              <button type="button" className="btn ghost sm" onClick={() => setCreating(null)} disabled={busy}>Cancel</button>
-              <button type="button" className="btn sm" onClick={saveCreate} disabled={busy}>Add</button>
+        <div className="ss5-drawer" style={{ marginTop: 0, marginBottom: 10 }}>
+          <div className="ss5-toolbar" style={{ marginBottom: 0 }}>
+            <b style={{ fontSize: 12.5, color: 'var(--ink-navy)' }}>New movement type</b>
+            <div className="actions">
+              <button type="button" className="btn ghost ss5-btn-sm" onClick={() => setCreating(null)} disabled={busy}>Cancel</button>
+              <button type="button" className="btn ss5-btn-sm" onClick={saveCreate} disabled={busy}>Add</button>
             </div>
           </div>
-          <div className="settings-row-body">
+          <div className="ss5-drawer-grid">
             <label>Name
               <input value={creating.name} maxLength={80}
                 onChange={e => setCreating({ ...creating, name: e.target.value })}
@@ -2129,11 +2176,102 @@ function MovementTypesManager() {
         </div>
       )}
 
-      <div className="settings-list">
-        {visible.length === 0
-          ? <div className="sub">No movement types match the current filter.</div>
-          : visible.map(renderRow)
-        }
+      <div className="ss5-card">
+        <div className="ss5-table-wrap">
+          {visible.length === 0 ? (
+            <div className="ss5-empty">No movement types match the current filter.</div>
+          ) : (
+            <table className="ss5-tbl">
+              <thead>
+                <tr>
+                  <th>Status</th>
+                  <th>Default Location</th>
+                  <th>Default Purpose</th>
+                  <th>Allowed Next</th>
+                  <th>Cases</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map(m => {
+                  const isEditing = editing && editing.id === m.id;
+                  const draft = isEditing ? editing!.draft : null;
+                  const count = caseCounts[m.name.toLowerCase()] || 0;
+                  const inert = !m.active;
+                  return (
+                    <tr key={m.id} className={inert ? 'inert' : undefined}>
+                      <td className="nowrap">
+                        {isEditing && draft ? (
+                          <input className="ss5-inline-input" style={{ minWidth: 120 }} value={draft.name} maxLength={80}
+                            onChange={e => setEditing({ id: m.id, draft: { ...draft, name: e.target.value } })} />
+                        ) : (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                            <b style={{ color: 'var(--ink-navy)' }}>{m.name}</b>
+                            {m.isSystem && <span className="ss5-pill info">built-in</span>}
+                            {!m.active && <span className="ss5-pill bad">inactive</span>}
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        {isEditing && draft ? (
+                          <input className="ss5-inline-input" value={draft.defaultLocation} maxLength={200}
+                            onChange={e => setEditing({ id: m.id, draft: { ...draft, defaultLocation: e.target.value } })}
+                            placeholder="Default location" />
+                        ) : (m.defaultLocation || <span style={{ color: 'var(--slate-soft)' }}>—</span>)}
+                      </td>
+                      <td>
+                        {isEditing && draft ? (
+                          <input className="ss5-inline-input" value={draft.defaultPurpose} maxLength={200}
+                            onChange={e => setEditing({ id: m.id, draft: { ...draft, defaultPurpose: e.target.value } })}
+                            placeholder="Default purpose" />
+                        ) : (m.defaultPurpose || <span style={{ color: 'var(--slate-soft)' }}>—</span>)}
+                      </td>
+                      <td style={{ minWidth: 160 }}>
+                        {isEditing && draft ? (
+                          <NextChips
+                            all={visible}
+                            selected={draft.next}
+                            exclude={m.name}
+                            onChange={next => setEditing({ id: m.id, draft: { ...draft, next } })}
+                          />
+                        ) : Array.isArray(m.next) && m.next.length > 0 ? (
+                          <div className="ss5-next-pills">
+                            {m.next.map(n => <span key={n} className="ss5-pill neutral">{n}</span>)}
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: 11, color: 'var(--slate-soft)' }}>Terminal</span>
+                        )}
+                      </td>
+                      <td className="mono nowrap"><b>{count}</b></td>
+                      <td className="nowrap">
+                        <span className="actions">
+                          {isEditing ? (
+                            <>
+                              <button type="button" className="btn ghost ss5-btn-sm" onClick={cancelEdit} disabled={busy}>Cancel</button>
+                              <button type="button" className="btn ss5-btn-sm" onClick={saveEdit} disabled={busy}>Save</button>
+                            </>
+                          ) : (
+                            <>
+                              <button type="button" className="ss5-btn-icon" onClick={() => shift(m, -1)} disabled={busy} title="Move up">↑</button>
+                              <button type="button" className="ss5-btn-icon" onClick={() => shift(m, 1)} disabled={busy} title="Move down">↓</button>
+                              <button type="button" className="btn ghost ss5-btn-sm" onClick={() => startEdit(m)} disabled={busy}>Edit</button>
+                              <button type="button" className="btn ghost ss5-btn-sm" onClick={() => toggleActive(m)} disabled={busy}>
+                                {m.active ? 'Off' : 'On'}
+                              </button>
+                              {!m.isSystem && (
+                                <button type="button" className="btn ghost ss5-btn-sm danger" onClick={() => setDelTarget(m)} disabled={busy}>Del</button>
+                              )}
+                            </>
+                          )}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
       </div>
 
       {delTarget && (
@@ -2144,8 +2282,7 @@ function MovementTypesManager() {
             <h3>Delete movement type?</h3>
             <div className="sub">
               This permanently removes <b>{delTarget.name}</b>. Cases that currently
-              use this status must be moved to a different status first — the server
-              will refuse the delete if any case still uses it.
+              use this status must be moved to a different status first.
             </div>
             <div className="form-actions">
               <button type="button" className="btn ghost" onClick={() => setDelTarget(null)} disabled={busy}>Cancel</button>
@@ -2154,10 +2291,6 @@ function MovementTypesManager() {
           </div>
         </div>
       )}
-
-      <div className="form-actions">
-        <button type="button" className="btn ghost" onClick={reload} disabled={busy}>Refresh</button>
-      </div>
     </div>
   );
 }

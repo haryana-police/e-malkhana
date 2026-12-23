@@ -210,135 +210,124 @@ export function SectionsManagerModal({ open, racks, onClose, onSaved, asPage = f
 
   const content = (
     <>
-      <h3>System Setting — Malkhana Sections</h3>
-      <div className="sub">
-        Edit section labels, add new racks, or <b>deactivate</b> sections that are
-        out of use. Deactivated sections disappear from the "Register New
-        Case Property" dropdown but their cases still resolve correctly to
-        the name shown here. Deletion is only allowed for empty sections.
-        Use the <b>↑ / ↓</b> buttons to reorder how sections appear.
+      <div className="settings-focus-head">
+        <span className="settings-focus-eyebrow">System Setting</span>
+        <h3 className="settings-focus-title">Malkhana Locations</h3>
       </div>
 
-      {/* Toolbar: status filter + counters */}
-      <div className="sections-manager-toolbar">
-        <div className="sub" style={{ margin: 0 }}>
-          {all.length} total · {all.filter(r => activeMap[r.letter] !== false).length} active · {all.filter(r => activeMap[r.letter] === false).length} inactive
+      <div className="ss5-toolbar">
+        <div className="ss5-sub" style={{ margin: 0, flex: '1 1 260px' }}>
+          Rename racks/sections, reorder display, or deactivate unused parts. Deletion allowed for empty sections only.
         </div>
-        <div className="sections-manager-filter">
-          {(['all', 'active', 'inactive'] as const).map(f => (
-            <button
-              key={f}
-              type="button"
-              className={`btn small ${filter === f ? '' : 'ghost'}`}
-              onClick={() => setFilter(f)}
-              disabled={busy}
-            >{f[0].toUpperCase() + f.slice(1)}</button>
-          ))}
-        </div>
-      </div>
-
-      <div className="sections-manager-list">
-        {visible.length === 0 && (
-          <div className="sub" style={{ padding: 18, textAlign: 'center' }}>
-            No sections match this filter.
-          </div>
-        )}
-        {visible.map(r => {
-          const inactive = activeMap[r.letter] === false;
-          const ordered = [...all].sort(byOrder);
-          const visibleSet = new Set(visible.map(x => x.letter));
-          const idx = ordered.findIndex(x => x.letter === r.letter);
-          const hasUp = [...Array(idx).keys()].some(i => visibleSet.has(ordered[i].letter));
-          const hasDown = ordered.slice(idx + 1).some(x => visibleSet.has(x.letter));
-          const rowBusy = busyLetter === r.letter;
-          return (
-            <div
-              key={r.letter}
-              className="sections-manager-row"
-              style={inactive ? { opacity: 0.6, background: 'rgba(162,62,44,0.05)' } : undefined}
-            >
-              <div className="sections-manager-letter">{r.letter}</div>
-              <input
-                ref={el => { inputRefs.current[r.letter] = el; }}
-                value={draft[r.letter] ?? r.name}
-                onChange={e => set(r.letter, e.target.value)}
-                placeholder={`Part ${r.letter} label`}
-                disabled={busy}
-              />
-              <div className="sections-manager-count">{r.count} item{r.count === 1 ? '' : 's'}</div>
-
+        <div className="ss5-chip-row" style={{ margin: 0 }}>
+          {(['all', 'active', 'inactive'] as const).map(f => {
+            const cnt = f === 'all'
+              ? all.length
+              : f === 'active'
+                ? all.filter(r => activeMap[r.letter] !== false).length
+                : all.filter(r => activeMap[r.letter] === false).length;
+            return (
               <button
+                key={f}
                 type="button"
-                className={`sm-status ${inactive ? 'sm-status--off' : ''}`}
-                title={inactive ? 'Reactivate this section' : 'Deactivate (hide from new-case dropdown)'}
-                onClick={() => toggleActive(r)}
-                disabled={busy || rowBusy}
+                className={`ss5-chip${filter === f ? ' active' : ''}`}
+                onClick={() => setFilter(f)}
+                disabled={busy}
               >
-                <span className="sm-dot" />{inactive ? 'Inactive' : 'Active'}
+                {f[0].toUpperCase() + f.slice(1)} <span className="ss5-chip-n">{cnt}</span>
               </button>
-
-              {/* Action toolbar: reorder up / down · edit · delete */}
-              <div className="sections-action-bar">
-                <button
-                  type="button"
-                  className="sections-action"
-                  title="Move up"
-                  aria-label="Move up"
-                  onClick={() => move(r.letter, 'up')}
-                  disabled={busy || rowBusy || !hasUp}
-                >↑</button>
-                <button
-                  type="button"
-                  className="sections-action"
-                  title="Move down"
-                  aria-label="Move down"
-                  onClick={() => move(r.letter, 'down')}
-                  disabled={busy || rowBusy || !hasDown}
-                >↓</button>
-                <button
-                  type="button"
-                  className="sections-action"
-                  title="Edit label"
-                  aria-label="Edit label"
-                  onClick={() => editName(r.letter)}
-                  disabled={busy || rowBusy}
-                >✎</button>
-                <button
-                  type="button"
-                  className="sections-action sections-action--danger"
-                  title={r.count > 0
-                    ? `Cannot delete — ${r.count} case(s) in Part ${r.letter}`
-                    : `Delete Part ${r.letter}`}
-                  aria-label="Delete section"
-                  onClick={() => setDelTarget({ letter: r.letter, name: r.name, count: r.count })}
-                  disabled={busy || rowBusy || r.count > 0}
-                >×</button>
-              </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
 
-      <div className="sections-manager-add">
-        <div className="sub" style={{ margin: 0, flex: '0 0 auto', paddingRight: 8 }}>
-          + Add new section
+      <div className="ss5-card">
+        <div className="ss5-table-wrap">
+          {visible.length === 0 ? (
+            <div className="ss5-empty">No sections match this filter.</div>
+          ) : (
+            <table className="ss5-tbl">
+              <thead>
+                <tr>
+                  <th style={{ width: 54 }}>Part</th>
+                  <th>Section Name</th>
+                  <th style={{ width: 80 }}>Items</th>
+                  <th style={{ width: 96 }}>Status</th>
+                  <th style={{ width: 150 }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map(r => {
+                  const inactive = activeMap[r.letter] === false;
+                  const ordered = [...all].sort(byOrder);
+                  const visibleSet = new Set(visible.map(x => x.letter));
+                  const idx = ordered.findIndex(x => x.letter === r.letter);
+                  const hasUp = [...Array(idx).keys()].some(i => visibleSet.has(ordered[i].letter));
+                  const hasDown = ordered.slice(idx + 1).some(x => visibleSet.has(x.letter));
+                  const rowBusy = busyLetter === r.letter;
+                  return (
+                    <tr key={r.letter} className={inactive ? 'inert' : undefined}>
+                      <td><span className="ss5-letter">{r.letter}</span></td>
+                      <td>
+                        <input
+                          ref={el => { inputRefs.current[r.letter] = el; }}
+                          className="ss5-inline-input"
+                          value={draft[r.letter] ?? r.name}
+                          onChange={e => set(r.letter, e.target.value)}
+                          placeholder={`Part ${r.letter} label`}
+                          disabled={busy}
+                        />
+                      </td>
+                      <td className="mono nowrap"><b>{r.count}</b></td>
+                      <td className="nowrap">
+                        <button
+                          type="button"
+                          className={`sm-status ${inactive ? 'sm-status--off' : ''}`}
+                          title={inactive ? 'Reactivate this section' : 'Deactivate (hide from new-case dropdown)'}
+                          onClick={() => toggleActive(r)}
+                          disabled={busy || rowBusy}
+                        >
+                          <span className="sm-dot" />{inactive ? 'Inactive' : 'Active'}
+                        </button>
+                      </td>
+                      <td className="nowrap">
+                        <span className="actions">
+                          <button type="button" className="ss5-btn-icon" title="Move up" onClick={() => move(r.letter, 'up')} disabled={busy || rowBusy || !hasUp}>↑</button>
+                          <button type="button" className="ss5-btn-icon" title="Move down" onClick={() => move(r.letter, 'down')} disabled={busy || rowBusy || !hasDown}>↓</button>
+                          <button type="button" className="ss5-btn-icon" title="Edit label" onClick={() => editName(r.letter)} disabled={busy || rowBusy}>✎</button>
+                          <button
+                            type="button"
+                            className="ss5-btn-icon danger"
+                            title={r.count > 0 ? `Cannot delete — ${r.count} case(s) in Part ${r.letter}` : `Delete Part ${r.letter}`}
+                            onClick={() => setDelTarget({ letter: r.letter, name: r.name, count: r.count })}
+                            disabled={busy || rowBusy || r.count > 0}
+                          >×</button>
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </div>
+      </div>
+
+      <div className="ss5-add-bar">
+        <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-navy)', whiteSpace: 'nowrap' }}>+ Add new section</span>
         <input
           value={newName}
           onChange={e => setNewName(e.target.value)}
-          placeholder="e.g. Digital Evidence, Explosives, …"
+          placeholder="e.g. Digital Evidence, Explosives…"
           disabled={busy}
           onKeyDown={e => { if (e.key === 'Enter') addSection(); }}
-          style={{ flex: 1 }}
         />
-        <button className="btn" type="button" onClick={addSection} disabled={busy || !newName.trim()}>
-          Add
-        </button>
+        <button className="btn ss5-btn-sm" type="button" onClick={addSection} disabled={busy || !newName.trim()}>Add</button>
       </div>
 
-      {msg && <div className={`form-msg show ${msg.kind}`}>{msg.text}</div>}
+      {msg && <div className={`form-msg show ${msg.kind}`} style={{ marginTop: 8 }}>{msg.text}</div>}
 
-      <div className="form-actions">
+      <div className="form-actions" style={{ marginTop: 10 }}>
         <button className="btn ghost" onClick={reset} disabled={busy}>Reset</button>
         <button className="btn ghost" onClick={onClose} disabled={busy}>Close</button>
         <button className="btn" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save all'}</button>

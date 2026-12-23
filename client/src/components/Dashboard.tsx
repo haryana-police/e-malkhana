@@ -48,6 +48,7 @@ export function Dashboard({
 }: Props) {
   const MOVE_PAGE_SIZE = 5;
   const [movePage, setMovePage] = useState(1);
+  const [bottomTab, setBottomTab] = useState<'cases' | 'moves' | 'alerts'>('cases');
 
   // ---- filter state (shared with Case Property via FiltersBar) ----
   const [showFilters, setShowFilters] = useState(false);
@@ -247,103 +248,146 @@ export function Dashboard({
         ))}
       </div>
 
-      {/* Case Property Register — embedded on the dashboard (compact: shows
-          the 8 most recent items + a "View full register →" link).  Shown
-          right after the stat tiles so the register is prominent at the top;
-          Recent Movement Activity + Priority Alerts sit at the bottom. */}
-      <RegisterTable
-        cases={filtered}
-        compact
-        filterButton={filterButton}
-        filterPanel={filterPanel}
-        onOpenTag={onOpenTag}
-        onOpenTimeline={onOpenTimeline}
-        onOpenScan={onOpenScan}
-        onOpenRegister={onOpenRegister}
-        onChangeStatus={onChangeStatus}
-        onDownloadReport={onDownloadReport}
-      />
-
-      <div className="panel">
-        <div className="panel-head">
-          <h2>Recent Movement Activity</h2>
-        </div>
-        {moveTotalPages > 1 && (
-          <div className="rt-pager">
-            <button className="pg-btn" disabled={moveSafePage === 1} onClick={() => setMovePage(p => Math.max(1, p - 1))} title="Previous">‹ Prev</button>
-            {Array.from({ length: moveTotalPages }, (_, i) => i + 1)
-              .filter(p => p === 1 || p === moveTotalPages || (p >= moveSafePage - 2 && p <= moveSafePage + 2))
-              .map((p, idx, arr) => (
-                <span key={p} style={{ display: 'inline-flex', alignItems: 'center' }}>
-                  {idx > 0 && p !== arr[idx - 1] + 1 && <span className="pg-ellipsis">…</span>}
-                  <button className={`pg-btn${p === moveSafePage ? ' active' : ''}`} onClick={() => setMovePage(p)}>{p}</button>
-                </span>
-              ))}
-            <button className="pg-btn" disabled={moveSafePage === moveTotalPages} onClick={() => setMovePage(p => Math.min(moveTotalPages, p + 1))} title="Next">Next ›</button>
-            <span className="pg-info">Page {moveSafePage} of {moveTotalPages} · {filteredMovements.length} entries</span>
+      {/* Tabbed bottom panel: Case Property | Recent Movements | Priority Alerts */}
+      <div className="panel dash-tab-panel">
+        <div className="dash-tabs-bar">
+          <div className="dash-tabs" role="tablist" aria-label="Dashboard sections">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={bottomTab === 'cases'}
+              className={`dash-tab${bottomTab === 'cases' ? ' active' : ''}`}
+              onClick={() => setBottomTab('cases')}
+            >
+              Case Property <span className="dash-tab-count">({filtered.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={bottomTab === 'moves'}
+              className={`dash-tab${bottomTab === 'moves' ? ' active' : ''}`}
+              onClick={() => setBottomTab('moves')}
+            >
+              Recent Movements <span className="dash-tab-count">({filteredMovements.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={bottomTab === 'alerts'}
+              className={`dash-tab${bottomTab === 'alerts' ? ' active' : ''}`}
+              onClick={() => setBottomTab('alerts')}
+            >
+              Priority Alerts <span className="dash-tab-count">({alerts.length})</span>
+            </button>
           </div>
-        )}
-        <table>
-          <thead>
-            <tr>
-              <th className="col-sno">#</th>
-              <th>FIR / DD No.</th>
-              <th>Item</th>
-              <th>Movement</th>
-              <th>By</th>
-              <th>Time</th>
-            </tr>
-          </thead>
-          <tbody>
-            {moveShown.map((m, idx) => {
-              let timeText = m.time;
-              if (m.time && /^\d{4}-\d{2}-\d{2}T/.test(m.time)) {
-                const d = new Date(m.time);
-                if (!isNaN(d.getTime())) {
-                  timeText = d.toLocaleString('en-IN', {
-                    day: '2-digit', month: 'short', year: 'numeric',
-                    hour: '2-digit', minute: '2-digit', hour12: true,
-                  });
-                }
-              }
-              return (
-                <tr key={m.fir + m.time}>
-                  <td className="col-sno">{(moveSafePage - 1) * MOVE_PAGE_SIZE + idx + 1}</td>
-                  <td className="fir">{m.fir}</td>
-                  <td>{m.item}</td>
-                  <td>{m.movement}</td>
-                  <td>{m.by}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>{timeText}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="panel">
-        <div className="panel-head">
-          <h2>Priority Alerts</h2>
-          <span className="meta">
+          {bottomTab === 'alerts' && (
             <a
               href="#"
+              className="dash-tab-link"
               onClick={e => { e.preventDefault(); onStatClick('inspection'); }}
-              style={{ color: 'var(--ink-navy)' }}
             >
               View all →
             </a>
-          </span>
+          )}
         </div>
-        {alerts.map((a, i) => (
-          <div key={i} className={`alert-row${a.level === 'warn' ? ' warn' : ''}`}>
-            <div className="alert-icon">{a.level === 'warn' ? 'i' : '!'}</div>
-            <div className="alert-body">
-              <div className="title">{a.title}</div>
-              <div className="desc">{a.desc}</div>
+
+        <div className="dash-tab-body">
+          {bottomTab === 'cases' && (
+            <RegisterTable
+              cases={filtered}
+              compact
+              filterButton={filterButton}
+              filterPanel={filterPanel}
+              onOpenTag={onOpenTag}
+              onOpenTimeline={onOpenTimeline}
+              onOpenScan={onOpenScan}
+              onOpenRegister={onOpenRegister}
+              onChangeStatus={onChangeStatus}
+              onDownloadReport={onDownloadReport}
+            />
+          )}
+
+          {bottomTab === 'moves' && (
+            <>
+              {moveTotalPages > 1 && (
+                <div className="rt-pager">
+                  <button className="pg-btn" disabled={moveSafePage === 1} onClick={() => setMovePage(p => Math.max(1, p - 1))} title="Previous">‹ Prev</button>
+                  {Array.from({ length: moveTotalPages }, (_, i) => i + 1)
+                    .filter(p => p === 1 || p === moveTotalPages || (p >= moveSafePage - 2 && p <= moveSafePage + 2))
+                    .map((p, idx, arr) => (
+                      <span key={p} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                        {idx > 0 && p !== arr[idx - 1] + 1 && <span className="pg-ellipsis">…</span>}
+                        <button className={`pg-btn${p === moveSafePage ? ' active' : ''}`} onClick={() => setMovePage(p)}>{p}</button>
+                      </span>
+                    ))}
+                  <button className="pg-btn" disabled={moveSafePage === moveTotalPages} onClick={() => setMovePage(p => Math.min(moveTotalPages, p + 1))} title="Next">Next ›</button>
+                  <span className="pg-info">Page {moveSafePage} of {moveTotalPages} · {filteredMovements.length} entries</span>
+                </div>
+              )}
+              <div style={{ overflowX: 'auto' }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th className="col-sno">#</th>
+                      <th>FIR / DD No.</th>
+                      <th>Item</th>
+                      <th>Movement</th>
+                      <th>By</th>
+                      <th>Time</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {moveShown.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: 'center', color: 'var(--slate-soft)', padding: '16px 10px' }}>
+                          No recent movement entries.
+                        </td>
+                      </tr>
+                    ) : moveShown.map((m, idx) => {
+                      let timeText = m.time;
+                      if (m.time && /^\d{4}-\d{2}-\d{2}T/.test(m.time)) {
+                        const d = new Date(m.time);
+                        if (!isNaN(d.getTime())) {
+                          timeText = d.toLocaleString('en-IN', {
+                            day: '2-digit', month: 'short', year: 'numeric',
+                            hour: '2-digit', minute: '2-digit', hour12: true,
+                          });
+                        }
+                      }
+                      return (
+                        <tr key={m.fir + m.time + idx}>
+                          <td className="col-sno">{(moveSafePage - 1) * MOVE_PAGE_SIZE + idx + 1}</td>
+                          <td className="fir">{m.fir}</td>
+                          <td>{m.item}</td>
+                          <td>{m.movement}</td>
+                          <td>{m.by}</td>
+                          <td style={{ whiteSpace: 'nowrap' }}>{timeText}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          {bottomTab === 'alerts' && (
+            <div className="dash-alert-list">
+              {alerts.length === 0 ? (
+                <div className="dash-alert-empty">No active alerts. All items within threshold.</div>
+              ) : alerts.map((a, i) => (
+                <div key={i} className={`dash-alert-row${a.level === 'warn' ? ' warn' : ''}`}>
+                  <div className="dash-alert-main">
+                    <span className="dash-alert-title">{a.title}</span>
+                    <span className="dash-alert-sep">·</span>
+                    <span className="dash-alert-desc">{a.desc}</span>
+                  </div>
+                  <span className={`dash-alert-days${a.level === 'warn' ? ' warn' : ''}`}>{a.days}</span>
+                </div>
+              ))}
             </div>
-            <div className="alert-days">{a.days}</div>
-          </div>
-        ))}
+          )}
+        </div>
       </div>
 
       {/* Reference data: kept for internal use (no UI shown) */}
