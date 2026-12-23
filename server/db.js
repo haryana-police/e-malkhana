@@ -389,6 +389,11 @@ CREATE INDEX IF NOT EXISTS cases_legal_section_idx ON cases (legal_section);
 
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS item_type_id BIGINT REFERENCES item_types (id);
 ALTER TABLE cases ADD COLUMN IF NOT EXISTS description  TEXT;
+-- Station that owns the item (station-scoped register / DEV-ADMIN sandbox,
+-- commit 149e379). store.js reads and writes it, so the DDL must exist here or
+-- boot dies with: column "owner_station" does not exist, on any DB that
+-- predates the feature.
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS owner_station TEXT;
 
 -- Multi-section support: a case can now be booked under several BNS
 -- sections at once (e.g. "BNS 101 Murder" + "BNS 397 Causing hurt").
