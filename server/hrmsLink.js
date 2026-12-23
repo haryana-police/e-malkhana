@@ -103,6 +103,9 @@ export function malkhanaRoleOf(roleTitle) {
   const t = String(roleTitle || '').trim().toUpperCase().replace(/\s+/g, ' ');
   if (!t) return null;
   if (t === 'SHO' || t === 'SHO/IC') return 'SHO';
+  // Several districts title the station in-charge "Incharge" instead of "SHO"
+  // (Panipat stores its unit in-charges that way). Same authority, same gate.
+  if (/^INCHARGE/.test(t) || /INCHARGE/.test(t)) return 'SHO';
   // "MM", "MM Staff", "MM PS SEC-65", "MM PS PALAM VIHAR" — the token, not a
   // substring, so "SWAT COMMANDO"/"SUMMON" never match by accident.
   if (/^MM(\s|\/|$)/.test(t)) return 'MM';
