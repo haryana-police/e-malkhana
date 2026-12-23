@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../api';
 import type { User } from '../types';
 
@@ -9,35 +9,36 @@ interface Props {
 interface Sample {
   id: string;
   name: string;
-  rank: string;
+  role: string;
+  station: string;
   initials: string;
 }
 
-// Demo accounts shown on the login screen for quick one-click sign-in.
-// All three share a single demo password (set on the server seed in
-// server/store.js) so the /api/login endpoint has something real to
-// validate.  The hint below the password field shows it for the demo;
-// production deployments must override per-user via the MM_USERS env var
-// or by editing server/data/db.json after first run.
+// Demo accounts shown on the right-side "1-Click Login" panel for local dev.
 const SAMPLE_IDS: Sample[] = [
-  { id: '5I4LHG',    name: 'REKHA',           rank: 'SHO · PS Chandnibagh',                        initials: 'RK' },
-  { id: '3F4L11',    name: 'BIJENDER SINGH',  rank: 'MM · PS Chandnibagh',                         initials: 'BS' },
-  { id: 'EFAYF2',    name: 'AJAY KUMAR',      rank: 'SHO · PS Cyber Crime Police Station Panipat', initials: 'AK' },
-  { id: 'HHBHJ9',    name: 'ROBIN NAIN',      rank: 'SHO · PS Industrial Sector 29 Panipat',       initials: 'RN' },
-  { id: 'AH0BSF',    name: 'VINOD KUMAR',     rank: 'MM · PS Industrial Sector 29 Panipat',        initials: 'VK' },
-  { id: 'DEV-ADMIN', name: 'Developer Admin', rank: 'DEV · Demo Data Sandbox (All Demo)',          initials: 'DA' },
+  { id: '5I4LHG',    name: 'REKHA',           role: 'SHO', station: 'PS Chandnibagh',                       initials: 'RK' },
+  { id: '3F4L11',    name: 'BIJENDER SINGH',  role: 'MM',  station: 'PS Chandnibagh',                       initials: 'BS' },
+  { id: 'EFAYF2',    name: 'AJAY KUMAR',      role: 'SHO', station: 'PS Cyber Crime Police Station Panipat', initials: 'AK' },
+  { id: 'HHBHJ9',    name: 'ROBIN NAIN',      role: 'SHO', station: 'PS Industrial Sector 29 Panipat',      initials: 'RN' },
+  { id: 'AH0BSF',    name: 'VINOD KUMAR',     role: 'MM',  station: 'PS Industrial Sector 29 Panipat',      initials: 'VK' },
+  { id: 'DEV-ADMIN', name: 'Developer Admin', role: 'DEV', station: 'Demo Data Sandbox (All Demo)',         initials: 'DA' },
 ];
 
 const DEMO_PASSWORD = '1234';
 
 export function Login({ onLogin }: Props) {
-  const [loginId, setLoginId]   = useState('');
-  const [password, setPassword] = useState('');
-  const [busy, setBusy]         = useState(false);
-  const [busyId, setBusyId]     = useState<string | null>(null);
-  const [msg, setMsg]           = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
-  // How this deployment authenticates. A real station runs HRMS-only (MM + SHO
-  // with UPC + PIN), so the demo tiles must disappear instead of failing.
+  const [loginId, setLoginId]     = useState('');
+  const [password, setPassword]   = useState('');
+  const [showPw, setShowPw]       = useState(false);
+  const [busy, setBusy]           = useState(false);
+  const [busyId, setBusyId]       = useState<string | null>(null);
+  const [msg, setMsg]             = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+
+  // Right-side 1-Click Login filters
+  const [search, setSearch]       = useState('');
+  const [stationFilter, setStationFilter] = useState('ALL');
+
+  // Auth config from server (HRMS-only deployments hide the 1-Click panel).
   const [localLogin, setLocalLogin] = useState(true);
   const [pinHint, setPinHint]       = useState('4-digit departmental PIN (default 1234)');
   const [scopeLabel, setScopeLabel] = useState('Panipat');
@@ -52,11 +53,24 @@ export function Login({ onLogin }: Props) {
       .catch(() => { /* keep defaults */ });
   }, []);
 
-  function pickSample(s: Sample) {
-    setLoginId(s.id);
-    setPassword(DEMO_PASSWORD);
-    setMsg(null);
-  }
+  const stations = useMemo(() => {
+    const uniq = Array.from(new Set(SAMPLE_IDS.map(s => s.station)));
+    return uniq;
+  }, []);
+
+  const filteredSamples = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return SAMPLE_IDS.filter(s => {
+      if (stationFilter !== 'ALL' && s.station !== stationFilter) return false;
+      if (!q) return true;
+      return (
+        s.name.toLowerCase().includes(q) ||
+        s.role.toLowerCase().includes(q) ||
+        s.station.toLowerCase().includes(q) ||
+        s.id.toLowerCase().includes(q)
+      );
+    });
+  }, [search, stationFilter]);
 
   async function doLogin(id: string, pw: string, via: 'form' | 'quick') {
     setBusy(true);
@@ -68,12 +82,16 @@ export function Login({ onLogin }: Props) {
       onLogin(r.user);
     } catch (e) {
       const err = e as ApiError;
-      const detail = (err.body && err.body.error) || err.message;
-      const hint = (err.body && err.body.hint) || '';
-      const suggestions: string[] = (err.body && Array.isArray(err.body.suggestions)) ? err.body.suggestions : [];
+      const detail = String((err.body && err.body.error) || err.message || '');
+      const hint = String((err.body && err.body.hint) || '');
+      const isRoleBlocked =
+        err.status === 403 ||
+        /only the malkhana moharrir|not authori[sz]ed|only mm and sho/i.test(detail);
       setMsg({
         kind: 'error',
-        text: `${detail}${hint ? ` ${hint}` : ''}${suggestions.length ? ` — known IDs: ${suggestions.join(', ')}` : ''}`,
+        text: isRoleBlocked
+          ? 'Only MM and SHO are authorised to login/access e-Malkhana.'
+          : `${detail}${hint ? ` ${hint}` : ''}`,
       });
     } finally {
       setBusy(false);
@@ -88,112 +106,170 @@ export function Login({ onLogin }: Props) {
 
   return (
     <div className="login-shell">
-      <div className="login-card">
-        <div className="login-emblem">HP</div>
-        <div className="login-eyebrow">Haryana Police · Digital Records</div>
-        <h1 className="login-title">e-Malkhana</h1>
-        <div className="login-sub">Malkhana Moharrir (MM) &amp; SHO sign-in</div>
+      <div className="login-container">
+        {/* Top Centered Brand Card */}
+        <header className="login-brand-bar">
+          <div className="login-brand-emblem">HP</div>
+          <div className="login-brand-text">
+            <div className="login-brand-title">e-Malkhana</div>
+            <div className="login-brand-sub">Haryana Police · Digital Records</div>
+          </div>
+        </header>
 
-        {localLogin && (
-          <>
-            {/* =============== QUICK LOGIN (development only) =============== */}
-            <div className="login-quick-header">⚡ Quick Login — Chandnibagh · Cyber · Sec-29 · Dev Admin</div>
-            <div className="login-quick">
-              {SAMPLE_IDS.map(s => (
+        {/* Two-Column Split Layout */}
+        <div className={`login-grid${localLogin ? '' : ' single'}`}>
+          {/* LEFT CARD: Credentials Form */}
+          <section className="login-panel login-panel-form">
+            <div>
+              <div className="login-panel-heading">
+                <svg className="login-shield-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M12 3l7 3v5c0 5-3.2 8.7-7 10-3.8-1.3-7-5-7-10V6l7-3z" strokeLinejoin="round" />
+                </svg>
+                <h1>Police Personnel Login</h1>
+              </div>
+              <p className="login-panel-sub">Sign in with your assigned UPC and PIN.</p>
+
+              <form onSubmit={submit} className="login-form">
+                <label className="login-field">
+                  <span className="login-field-label">Permanent Police Number (UPC)</span>
+                  <div className="login-input-wrap">
+                    <svg className="login-input-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <circle cx="12" cy="8" r="4" />
+                      <path d="M4 20c0-3.8 3.6-6.5 8-6.5s8 2.7 8 6.5" strokeLinecap="round" />
+                    </svg>
+                    <input
+                      value={loginId}
+                      onChange={e => setLoginId(e.target.value.toUpperCase())}
+                      placeholder="e.g. 5I4LHG"
+                      autoFocus
+                      required
+                      autoComplete="username"
+                    />
+                  </div>
+                </label>
+
+                <label className="login-field">
+                  <span className="login-field-label">Security PIN / Password</span>
+                  <div className="login-input-wrap">
+                    <svg className="login-input-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <rect x="5" y="11" width="14" height="9" rx="2" />
+                      <path d="M8 11V8a4 4 0 018 0v3" strokeLinecap="round" />
+                    </svg>
+                    <input
+                      type={showPw ? 'text' : 'password'}
+                      inputMode="numeric"
+                      value={password}
+                      onChange={e => setPassword(e.target.value)}
+                      placeholder="••••"
+                      autoComplete="current-password"
+                    />
+                    <button
+                      type="button"
+                      className="login-pw-toggle"
+                      onClick={() => setShowPw(v => !v)}
+                      aria-label={showPw ? 'Hide PIN' : 'Show PIN'}
+                      title={showPw ? 'Hide PIN' : 'Show PIN'}
+                    >
+                      {showPw ? (
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                          <path d="M3 3l18 18" strokeLinecap="round" />
+                          <path d="M10.6 10.6a2 2 0 002.8 2.8" />
+                          <path d="M9.9 5.2A10.7 10.7 0 0112 5c6.5 0 10 7 10 7a17.6 17.6 0 01-3.2 4.3" strokeLinecap="round" />
+                          <path d="M6.6 6.6A17.7 17.7 0 002 12s3.5 7 10 7a10.4 10.4 0 004.2-.9" strokeLinecap="round" />
+                        </svg>
+                      ) : (
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                </label>
+
+                <div className="login-pw-hint">
+                  {pinHint}. Only <b>Malkhana Moharrir (MM)</b> and <b>SHO</b> of <b>{scopeLabel} district</b> may sign in.
+                </div>
+
+                {msg && <div className={`form-msg show ${msg.kind}`}>{msg.text}</div>}
+
                 <button
-                  type="button"
-                  key={s.id}
-                  className="login-quick-btn"
-                  disabled={busy}
-                  onClick={() => doLogin(s.id, DEMO_PASSWORD, 'quick')}
+                  type="submit"
+                  className="login-submit-btn"
+                  disabled={busy || !loginId.trim()}
                 >
-                  <div className="login-quick-avatar">{s.initials}</div>
-                  <div className="login-quick-body">
-                    <div className="login-quick-id">{s.id}</div>
-                    <div className="login-quick-name">{s.name}</div>
-                    <div className="login-quick-rank">{s.rank}</div>
-                  </div>
-                  <div className="login-quick-arrow">
-                    {busyId === s.id ? '…' : '→'}
-                  </div>
+                  {busy && !busyId ? 'Signing in…' : 'Sign In to e-Malkhana'}
                 </button>
-              ))}
+              </form>
             </div>
 
-            <div className="login-divider">— or sign in manually —</div>
-          </>
-        )}
+            <div className="login-panel-foot">
+              <span>Security: RESTRICTED</span>
+              <span>HRMS / CMS Integrated</span>
+            </div>
+          </section>
 
-        {/* =============== MANUAL LOGIN (HRMS officer) =============== */}
-        <form onSubmit={submit}>
-          <div className="form-grid">
-            <label className="full">
-              UPC / Belt No.
-              <input
-                value={loginId}
-                onChange={e => setLoginId(e.target.value.toUpperCase())}
-                placeholder="e.g. 7G161W"
-                autoFocus
-                required
-                autoComplete="username"
-              />
-            </label>
-            <label className="full">
-              PIN
-              <input
-                type="password"
-                inputMode="numeric"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                placeholder="1234"
-                autoComplete="current-password"
-              />
-              <div className="login-pw-hint">
-                {pinHint}. Only the <b>Malkhana Moharrir (MM)</b> and <b>SHO</b> of{' '}
-                <b>{scopeLabel} district</b> may sign in — the officer is verified live against HRMS.
+          {/* RIGHT CARD: Single-Click Officer Logins */}
+          {localLogin && (
+            <section className="login-panel login-panel-quick">
+              <div className="login-quick-top">
+                <h2>Officer Login by Station</h2>
+                <span className="login-oneclick-badge">1-Click Login</span>
               </div>
-            </label>
-          </div>
 
-          {msg && <div className={`form-msg show ${msg.kind}`}>{msg.text}</div>}
+              <div className="login-quick-controls">
+                <select
+                  className="login-station-select"
+                  value={stationFilter}
+                  onChange={e => setStationFilter(e.target.value)}
+                  aria-label="Filter by police station"
+                >
+                  <option value="ALL">All police stations</option>
+                  {stations.map(st => (
+                    <option key={st} value={st}>{st}</option>
+                  ))}
+                </select>
+                <input
+                  type="search"
+                  className="login-quick-search"
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder="Search officer or role..."
+                  aria-label="Search officer or role"
+                />
+              </div>
 
-          <div className="form-actions">
-            <button type="submit" className="btn" disabled={busy || !loginId.trim()}>
-              {busy ? 'Signing in…' : 'Sign in →'}
-            </button>
-          </div>
-        </form>
-
-        {/* =============== ACCOUNTS TABLE (development only) =============== */}
-        {localLogin && (
-          <>
-            <div className="login-creds-header">Demo accounts (one-click sign-in above, or copy ID below)</div>
-            <table className="login-creds">
-              <thead>
-                <tr><th>Login ID</th><th>Officer</th><th></th></tr>
-              </thead>
-              <tbody>
-                {SAMPLE_IDS.map(s => (
-                  <tr key={s.id}>
-                    <td><b>{s.id}</b></td>
-                    <td>{s.name}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn ghost xsmall"
-                        onClick={() => pickSample(s)}
-                        title="Copy this ID into the sign-in form"
-                      >fill</button>
-                    </td>
-                  </tr>
+              <div className="login-officer-list">
+                {filteredSamples.map(s => (
+                  <button
+                    type="button"
+                    key={s.id}
+                    className="login-officer-card"
+                    disabled={busy}
+                    onClick={() => doLogin(s.id, DEMO_PASSWORD, 'quick')}
+                  >
+                    <div className="login-officer-info">
+                      <div className="login-officer-name">{s.name}</div>
+                      <div className="login-officer-meta">
+                        {s.role} · {s.station} · {s.id}
+                      </div>
+                    </div>
+                    <span className="login-officer-arrow" aria-hidden="true">
+                      {busyId === s.id ? '…' : '→'}
+                    </span>
+                  </button>
                 ))}
-              </tbody>
-            </table>
-          </>
-        )}
+                {filteredSamples.length === 0 && (
+                  <div className="login-officer-empty">No matching officers found.</div>
+                )}
+              </div>
 
-        <div className="login-foot">
-          Officers from HRMS &nbsp;·&nbsp; FIR / GD registers from CMS &nbsp;·&nbsp; {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+              <div className="login-panel-foot">
+                <span>Demo PIN: <code>{DEMO_PASSWORD}</code></span>
+                <span>{filteredSamples.length} of {SAMPLE_IDS.length} officers</span>
+              </div>
+            </section>
+          )}
         </div>
       </div>
     </div>

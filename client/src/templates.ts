@@ -75,7 +75,7 @@ function sectionLabel(s: string): string {
 }
 export function firValues(c: CaseRow): Record<string, string> {
   const out: Record<string, string> = {
-    fir: c.id || '',
+    fir: c.firNo || c.id || '',
     item: c.itemType || '',
     qty: c.quantity || '',
     desc: c.description || '',

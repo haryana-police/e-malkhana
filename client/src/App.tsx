@@ -129,6 +129,7 @@ export default function App() {
   const [settingsSingle, setSettingsSingle]     = useState(false);
   const [openSectionsManager, setOpenSectionsManager] = useState(false);
   const [openItemTypeManager, setOpenItemTypeManager] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const [changeCase, setChangeCase]             = useState<CaseRow | null>(null);
   const [scanFlash, setScanFlash]               = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   // Bumped whenever a scan records a movement (or any action that mutates a
@@ -280,6 +281,11 @@ export default function App() {
   }
 
   function handleLogout() {
+    setConfirmLogout(true);
+  }
+
+  function performLogout() {
+    setConfirmLogout(false);
     setUser(null);
     setCurrentMm('anonymous', '');
     localStorage.removeItem(STORAGE_KEY);
@@ -641,6 +647,43 @@ export default function App() {
           reload();
         }}
       />
+
+      {confirmLogout && (
+        <div
+          className="overlay open"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="logout-confirm-title"
+          onClick={e => { if (e.target === e.currentTarget) setConfirmLogout(false); }}
+        >
+          <div className="form-card" style={{ maxWidth: 380, textAlign: 'center', padding: '26px 26px 22px' }}>
+            <div style={{
+              width: 46, height: 46, borderRadius: '50%',
+              background: 'rgba(179,57,57,0.12)', color: 'var(--seal-red)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: 22, margin: '0 auto 12px',
+            }} aria-hidden="true">⎋</div>
+            <h3 id="logout-confirm-title" style={{ margin: '0 0 6px' }}>Sign out of e-Malkhana?</h3>
+            <div className="sub" style={{ marginBottom: 18 }}>
+              You are signed in as <b>{user.name}</b> ({user.id}).<br />
+              Do you want to end your current session?
+            </div>
+            <div className="form-actions" style={{ justifyContent: 'center', gap: 10 }}>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => setConfirmLogout(false)}
+              >Cancel</button>
+              <button
+                type="button"
+                className="btn"
+                style={{ background: 'var(--seal-red)', borderColor: 'var(--seal-red)', color: '#fff' }}
+                onClick={performLogout}
+              >Yes, Sign Out</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {scanFlash && (
         <div style={{

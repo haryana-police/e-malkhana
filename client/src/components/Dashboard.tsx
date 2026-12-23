@@ -188,8 +188,13 @@ export function Dashboard({
           </div>
         </div>
         <div className="dash-head-actions">
-          <button className="btn scan-btn" type="button" onClick={onOpenScan}>
-            Scan QR
+          <button className="btn-hero-scan" type="button" onClick={onOpenScan}>
+            <span className="hero-ico" aria-hidden="true">▣</span>
+            <span>Scan QR Tag</span>
+          </button>
+          <button className="btn-hero-register" type="button" onClick={onOpenRegister}>
+            <span className="hero-ico" aria-hidden="true">＋</span>
+            <span>Register New</span>
           </button>
         </div>
       </div>
@@ -281,6 +286,7 @@ export function Dashboard({
         <table>
           <thead>
             <tr>
+              <th className="col-sno">#</th>
               <th>FIR / DD No.</th>
               <th>Item</th>
               <th>Movement</th>
@@ -289,15 +295,28 @@ export function Dashboard({
             </tr>
           </thead>
           <tbody>
-            {moveShown.map(m => (
-              <tr key={m.fir + m.time}>
-                <td className="fir">{m.fir}</td>
-                <td>{m.item}</td>
-                <td>{m.movement}</td>
-                <td>{m.by}</td>
-                <td>{m.time}</td>
-              </tr>
-            ))}
+            {moveShown.map((m, idx) => {
+              let timeText = m.time;
+              if (m.time && /^\d{4}-\d{2}-\d{2}T/.test(m.time)) {
+                const d = new Date(m.time);
+                if (!isNaN(d.getTime())) {
+                  timeText = d.toLocaleString('en-IN', {
+                    day: '2-digit', month: 'short', year: 'numeric',
+                    hour: '2-digit', minute: '2-digit', hour12: true,
+                  });
+                }
+              }
+              return (
+                <tr key={m.fir + m.time}>
+                  <td className="col-sno">{(moveSafePage - 1) * MOVE_PAGE_SIZE + idx + 1}</td>
+                  <td className="fir">{m.fir}</td>
+                  <td>{m.item}</td>
+                  <td>{m.movement}</td>
+                  <td>{m.by}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{timeText}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

@@ -119,6 +119,41 @@ function usSectionText(c: CaseRow): string {
   return '';
 }
 
+function usSectionChips(c: CaseRow): { code: string; title: string }[] {
+  if (c.legalSections && c.legalSections.length) {
+    return c.legalSections.map((s, i) => {
+      const code = sectionDisplay(s);
+      const t = c.legalSectionsTitles && c.legalSectionsTitles[i] ? c.legalSectionsTitles[i] : '';
+      return { code, title: t ? `${code} — ${t}` : code };
+    });
+  }
+  if (c.legalSection) {
+    const code = sectionDisplay(c.legalSection);
+    const t = c.legalSectionTitle || '';
+    return [{ code, title: t ? `${code} — ${t}` : code }];
+  }
+  if ((c as any).usSections) {
+    const raw = String((c as any).usSections).trim();
+    if (raw) {
+      return raw.split(/\s*[,·|]\s*/).filter(Boolean).map(p => ({ code: p, title: p }));
+    }
+  }
+  return [];
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function formatShortDate(iso?: string): string {
+  if (!iso) return '—';
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return iso;
+  const mo = parseInt(m[2], 10);
+  if (mo < 1 || mo > 12) return iso;
+  return `${m[3]} ${SHORT_MONTHS[mo - 1]} ${m[1]}`;
+}
+function shortStatusLabel(s: CaseStatus): string {
+  return s === 'Expert Opinion Pending' ? 'Expert Pending' : s;
+}
+
 export function RegisterTable({
   cases, compact,
   activeSection, onClearSection,
@@ -203,11 +238,11 @@ export function RegisterTable({
 
   const columns: Record<ColKey, ColumnDef> = {
     sno: {
-      key: 'sno', label: 'S.NO', className: 'col-sno', locked: true,
+      key: 'sno', label: '#', className: 'col-sno', locked: true,
       render: (_c, i) => <td className="sno">{i + 1}</td>,
     },
     id: {
-      key: 'id', label: 'FIR / DD No.', className: 'col-id',
+      key: 'id', label: 'FIR / DD', className: 'col-id',
       render: (c) => {
         const hasFir = Boolean(c.firNo && c.firNo !== 'FIR' && c.firNo !== 'DD' && !c.firNo.startsWith('MK-'));
         return (
@@ -230,13 +265,22 @@ export function RegisterTable({
     },
     firDate: {
       key: 'firDate', label: 'FIR Date', className: 'col-firdate',
-      render: (c) => <td className="date-col">{c.firDate ? c.firDate : '—'}</td>,
+      render: (c) => <td className="date-col">{formatShortDate(c.firDate)}</td>,
     },
     usSection: {
-      key: 'usSection', label: 'Section (U/S legal section)', className: 'col-us',
+      key: 'usSection', label: 'Section (U/S)', className: 'col-us',
       render: (c) => {
-        const txt = usSectionText(c);
-        return <td className="us-section" title={txt || ''}>{txt ? txt : '—'}</td>;
+        const chips = usSectionChips(c);
+        if (!chips.length) return <td className="us-section">—</td>;
+        return (
+          <td className="us-section" title={chips.map(ch => ch.title).join('\n')}>
+            <div className="us-chip-list">
+              {chips.map((ch, idx) => (
+                <span key={idx} className="us-chip" title={ch.title}>{ch.code}</span>
+              ))}
+            </div>
+          </td>
+        );
       },
     },
     category: {
@@ -277,20 +321,20 @@ export function RegisterTable({
       ),
     },
     receivedBy: {
-      key: 'receivedBy', label: 'Received By (Malkhana Moharrir)', className: 'col-received',
+      key: 'receivedBy', label: 'Received By', className: 'col-received',
       render: (c) => <td>{c.receivedBy ? c.receivedBy : '—'}</td>,
     },
     status: {
       key: 'status', label: 'Status', className: 'col-status',
       render: (c) => (
         <td className="col-status">
-          <span className={`stamp ${statusClass(c.status)}`}>{c.status}</span>
+          <span className={`stamp ${statusClass(c.status)}`} title={c.status}>{shortStatusLabel(c.status)}</span>
         </td>
       ),
     },
     lastMovement: {
-      key: 'lastMovement', label: 'Last Movement Date', className: 'col-lastmove',
-      render: (c) => <td className="date-col">{c.lastMovement ? c.lastMovement : '—'}</td>,
+      key: 'lastMovement', label: 'Last Move', className: 'col-lastmove',
+      render: (c) => <td className="date-col">{formatShortDate(c.lastMovement)}</td>,
     },
     actions: {
       key: 'actions', label: 'Action', className: 'col-actions', locked: true,
@@ -362,16 +406,25 @@ export function RegisterTable({
 
   return (
     <div className="register-wrap">
-      {(onDownloadReport || onOpenRegister || onOpenScan) && (
+      {!compact && (onDownloadReport || onOpenRegister || onOpenScan) && (
         <div className="page-head" style={{ marginTop: 0 }}>
           <div>
             <h1>Case Property Register</h1>
+            <div className="sub">Scan an evidence tag or register new seized property from FIR / DD.</div>
           </div>
-          <div className="register-head-actions">
-            {filterButton}
-            {onDownloadReport && <button className="btn small btn-excel" onClick={() => onDownloadReport('xlsx', sorted.map(c => c.id))} title="Download all matching cases (every page) as Excel">⬇ Excel</button>}
-            {onDownloadReport && <button className="btn small btn-pdf" onClick={() => onDownloadReport('pdf', sorted.map(c => c.id))}   title="Download all matching cases (every page) as PDF (dense, full text)">⬇ PDF</button>}
-            {onOpenRegister && <button className="btn small register-head-add" onClick={onOpenRegister}>+ Register New</button>}
+          <div className="dash-head-actions">
+            {onOpenScan && (
+              <button className="btn-hero-scan" type="button" onClick={onOpenScan}>
+                <span className="hero-ico" aria-hidden="true">▣</span>
+                <span>Scan QR Tag</span>
+              </button>
+            )}
+            {onOpenRegister && (
+              <button className="btn-hero-register" type="button" onClick={onOpenRegister}>
+                <span className="hero-ico" aria-hidden="true">＋</span>
+                <span>Register New</span>
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -445,6 +498,23 @@ export function RegisterTable({
         >
           SEARCH
         </button>
+        {filterButton}
+        {onDownloadReport && (
+          <button
+            type="button"
+            className="btn small btn-excel"
+            onClick={() => onDownloadReport('xlsx', sorted.map(c => c.id))}
+            title="Download all matching cases (every page) as Excel"
+          >⬇ Excel</button>
+        )}
+        {onDownloadReport && (
+          <button
+            type="button"
+            className="btn small btn-pdf"
+            onClick={() => onDownloadReport('pdf', sorted.map(c => c.id))}
+            title="Download all matching cases (every page) as PDF"
+          >⬇ PDF</button>
+        )}
         {totalPages > 1 && (
           <div className="rt-pager rt-pager-inline">
             <button className="pg-btn" disabled={safePage === 1} onClick={() => setPage(p => Math.max(1, p - 1))} title="Previous">‹ Prev</button>
@@ -453,6 +523,33 @@ export function RegisterTable({
           </div>
         )}
       </div>
+
+      {!compact && (
+        <div className="rt-status-tabs" role="tablist" aria-label="Status filters">
+          <button
+            type="button"
+            className={`rt-status-tab${statusFilter.length === 0 ? ' active' : ''}`}
+            onClick={() => { setStatusFilter([]); setPage(1); }}
+          >
+            All <span className="cnt">{searchFiltered.length}</span>
+          </button>
+          {ALL_STATUSES.map(st => {
+            const cnt = searchFiltered.filter(c => c.status === st).length;
+            if (cnt === 0 && !statusFilter.includes(st)) return null;
+            const isActive = statusFilter.length === 1 && statusFilter[0] === st;
+            return (
+              <button
+                key={st}
+                type="button"
+                className={`rt-status-tab${isActive ? ' active' : ''}`}
+                onClick={() => { setStatusFilter(isActive ? [] : [st]); setPage(1); }}
+              >
+                {shortStatusLabel(st)} <span className="cnt">{cnt}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {visible.length === 0 && (
         <div className="panel" style={{ padding: '14px 16px', textAlign: 'center', color: 'var(--slate-soft)' }}>

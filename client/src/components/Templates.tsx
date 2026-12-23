@@ -161,21 +161,27 @@ export function Templates() {
 
   // --- FIR auto-fill ---
   const [cases, setCases] = useState<CaseRow[]>([]);
+  const [casesLoaded, setCasesLoaded] = useState(false);
   const [casesErr, setCasesErr] = useState('');
   const [selectedFir, setSelectedFir] = useState('');
   const [manual, setManual] = useState<Record<string, string>>({});
 
-  // Load the case list once when a template is opened (so the FIR dropdown
-  // can be populated).  Failures are non-fatal — the dropdown just stays
-  // empty and the officer can still type values by hand.
+  // Pre-load the station's case list ONCE when Templates opens so switching
+  // between templates is instant (0ms) and empty stations never stay stuck
+  // showing "Loading FIRs…".
+  useEffect(() => {
+    let alive = true;
+    api.cases()
+      .then(list => { if (alive) { setCases(list); setCasesLoaded(true); } })
+      .catch(e => { if (alive) { setCasesErr(String(e?.message || e)); setCasesLoaded(true); } });
+    return () => { alive = false; };
+  }, []);
+
+  // Reset selected FIR / manual overrides whenever a different template opens.
   useEffect(() => {
     if (!active) return;
-    let alive = true;
-    setCases([]); setCasesErr(''); setSelectedFir(''); setManual({});
-    api.cases()
-      .then(list => { if (alive) setCases(list); })
-      .catch(e => { if (alive) setCasesErr(String(e?.message || e)); });
-    return () => { alive = false; };
+    setSelectedFir('');
+    setManual({});
   }, [active]);
 
   // Final values = prefill-from-FIR (if a FIR is chosen) merged over any
@@ -348,16 +354,22 @@ export function Templates() {
       {!active && (
         <div className="tmpl-grid">
           {formTemplates.map(t => (
-            <div className="tmpl-card" key={t.id}>
+            <button
+              type="button"
+              className="tmpl-card"
+              key={t.id}
+              onClick={() => setActive(t)}
+              title={t.sub}
+            >
               <div className="tmpl-card-name">{t.name}</div>
               <div className="tmpl-card-sub">{t.sub}</div>
-              <div className="tmpl-card-meta">
-                {t.hindi ? 'PERFORMA (HI)' : `${t.fields.length} FIELDS`}
+              <div className="tmpl-card-foot">
+                <span className="tmpl-card-meta">
+                  {t.hindi ? 'PERFORMA (HI)' : `${t.fields.length} FIELDS`}
+                </span>
+                <span className="tmpl-card-open" aria-hidden="true">Open →</span>
               </div>
-              <div className="tmpl-card-actions">
-                <button className="btn small" onClick={() => setActive(t)}>Open</button>
-              </div>
-            </div>
+            </button>
           ))}
         </div>
       )}
@@ -397,10 +409,18 @@ export function Templates() {
                     disabled={!cases.length}
                   >
                     <option value="">
-                      {casesErr ? 'FIR list unavailable' : cases.length ? '— select —' : 'Loading FIRs…'}
+                      {casesErr
+                        ? 'FIR list unavailable'
+                        : !casesLoaded
+                          ? 'Loading FIRs…'
+                          : cases.length
+                            ? '— select —'
+                            : 'No FIRs registered yet for this station'}
                     </option>
                     {cases.map(c => (
-                      <option key={c.id} value={c.id}>{c.id}</option>
+                      <option key={c.id} value={c.id}>
+                        {c.firNo && c.firNo !== c.id ? `${c.firNo} (${c.id})` : c.id}
+                      </option>
                     ))}
                   </select>
                 </label>
