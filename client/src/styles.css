@@ -6627,6 +6627,10 @@ input, select, textarea{
 .ml-link{ color: var(--ink-navy); text-decoration: none; }
 .ml-link:hover{ text-decoration: underline; }
 .ml-item-sub{ color: var(--slate-soft); font-size: 11px; margin-top: 1px; }
+.ml-qty-cell{ white-space: nowrap; }
+.ml-qty-main{ font-size: 12.5px; font-weight: 700; color: var(--ink-navy); }
+.ml-qty-main.zero{ color: var(--amber); }
+.ml-qty-sub{ font-size: 11px; color: var(--slate-soft); margin-top: 1px; }
 .ml-muted{ color: var(--slate-soft); }
 .ml-nowrap{ white-space: nowrap; }
 .ml-pill{

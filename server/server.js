@@ -336,6 +336,88 @@ function decorateCaseRow(c, db) {
   }
   c.quantity = quantity;
 
+  // Smart quantity + remaining after splits for ALL categories and units.
+  // Reads real entered values from db.casePropertyFields (since db.caseProperty
+  // mirror only keeps { itemId, receivedBy }).
+  try {
+    const idSet = new Set([c.itemId, c.id].filter(Boolean).map(x => String(x).toLowerCase()));
+    const fields = (db.casePropertyFields || []).filter(f => f.itemId && idSet.has(String(f.itemId).toLowerCase()));
+    const fieldVal = (keys) => {
+      for (const k of keys) {
+        const hit = fields.find(f => String(f.key || '').toLowerCase() === k && String(f.value ?? '').trim() !== '');
+        if (hit) return String(hit.value).trim();
+      }
+      return '';
+    };
+    // Priority: explicit qty/weight fields -> amount -> itemSub -> plain legacy quantity (never force fake "1 pcs").
+    let rawTotal = fieldVal(['quantity_seized', 'net_weight', 'gross_weight', 'weight', 'quantity', 'qty', 'volume']);
+    const rawAmount = !rawTotal ? fieldVal(['total_amount', 'amount']) : '';
+    if (!rawTotal && rawAmount) {
+      rawTotal = /[a-zA-Z₹]/.test(rawAmount) ? rawAmount : `Rs. ${rawAmount}`;
+    }
+    if (!rawTotal && c.itemSub) {
+      const mSub = String(c.itemSub).match(/(\d+(?:\.\d+)?\s*(?:kg|kgs|kilogram|kilograms|gm|gms|gram|grams|g|mg|ml|ltr|lt|litre|liter|l|jars?|bags?|packets?|bottles?|strips?|cartridges?|notes?|pcs?|pieces?|units?|nos?\.?))/i);
+      if (mSub) rawTotal = mSub[1].trim();
+    }
+    if (!rawTotal && quantity && quantity !== '1') {
+      rawTotal = quantity;
+    }
+
+    const fmtN = (n) => {
+      const rounded = Math.round(n * 1000) / 1000;
+      return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+    };
+    const fmtSmart = (parsed, valInBase) => {
+      if (parsed.baseUnit === 'g') {
+        if (valInBase >= 1000) return `${fmtN(valInBase / 1000)} kg`;
+        if (valInBase > 0 && valInBase < 1) return `${fmtN(valInBase * 1000)} mg`;
+        return `${fmtN(valInBase)} g`;
+      }
+      if (parsed.baseUnit === 'ml') {
+        if (valInBase >= 1000) return `${fmtN(valInBase / 1000)} L`;
+        return `${fmtN(valInBase)} ml`;
+      }
+      return parsed.origUnit ? `${fmtN(valInBase)} ${parsed.origUnit}` : fmtN(valInBase);
+    };
+
+    const parseWithOrig = (raw) => {
+      const p = parseQtyServer(raw);
+      if (!p) return null;
+      const m = String(raw).trim().match(/(\d+(?:\.\d+)?)\s*([a-zA-Z.]+)/);
+      p.origUnit = m ? m[2].trim() : '';
+      return p;
+    };
+
+    const totalParsed = rawTotal && !/^Rs\.?/i.test(rawTotal) ? parseWithOrig(rawTotal) : null;
+    const itemSplits = (db.splits || []).filter(s => s.caseId === c.id);
+
+    if (totalParsed) {
+      const totalLabel = fmtSmart(totalParsed, totalParsed.baseValue);
+      const splitTotal = itemSplits.reduce((sum, s) => sum + splitQtyBaseServer(s, totalParsed.baseUnit), 0);
+      if (itemSplits.length > 0 && splitTotal > 0) {
+        const rem = Math.max(0, totalParsed.baseValue - splitTotal);
+        c.remainingQuantity = fmtSmart(totalParsed, rem);
+        c.splitQtyNote = rem <= 1e-6
+          ? `of ${totalLabel} (all split)`
+          : `of ${totalLabel} (${fmtSmart(totalParsed, splitTotal)} split)`;
+        c.isSplitZero = rem <= 1e-6;
+      } else {
+        // Keep the exact entered format when not split (e.g. "50 gm", "1.5 kg", "2 jars").
+        c.remainingQuantity = rawTotal;
+        c.splitQtyNote = '';
+        c.isSplitZero = false;
+      }
+    } else {
+      c.remainingQuantity = rawTotal || '—';
+      c.splitQtyNote = '';
+      c.isSplitZero = false;
+    }
+  } catch {
+    c.remainingQuantity = '—';
+    c.splitQtyNote = '';
+    c.isSplitZero = false;
+  }
+
   // Normalize a stale legacy default.  Rows registered before the
   // "Article" default was removed (see client RegisterCaseModal) may still
   // carry itemType === 'Article' (the old fallback literal).  Treat that as

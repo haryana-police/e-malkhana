@@ -17,6 +17,9 @@ export interface CaseRow {
   itemType: string;           // "Country-made pistol (.315 bore)"
   itemSub: string;            // "1 unit, with 2 live cartridges"
   quantity?: string;          // parsed count, e.g. "2" (decorated server-side)
+  remainingQuantity?: string; // remaining qty after splits, else total (decorated server-side)
+  splitQtyNote?: string;      // e.g. "of 1000 g (700 g split)" (decorated server-side)
+  isSplitZero?: boolean;      // true when fully split (0 remaining)
   itemTypeId?: number | null; // FK to item_types master row (controlled vocab)
   description?: string;       // free-text specifics, e.g. "80 grams, sealed poly bag"
   categoryDetail?: string;    // Misc sub-detail (other_desc), shown under the category label

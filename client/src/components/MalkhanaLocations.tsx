@@ -43,14 +43,23 @@ export function MalkhanaLocations({ cases, racks, onManageSections }: Props) {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return cases.filter(c => {
-      if (selectedLoc !== 'ALL' && sectionCode(c.section) !== selectedLoc) return false;
-      if (q) {
-        const hay = `${c.id} ${c.firNo || ''} ${c.itemType || ''} ${c.seizingOfficer || ''} ${c.sectionName || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    return cases
+      .filter(c => {
+        if (selectedLoc !== 'ALL' && sectionCode(c.section) !== selectedLoc) return false;
+        if (q) {
+          const hay = `${c.id} ${c.firNo || ''} ${c.itemType || ''} ${c.seizingOfficer || ''} ${c.sectionName || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const da = a.createdAt ? Date.parse(a.createdAt) : NaN;
+        const db = b.createdAt ? Date.parse(b.createdAt) : NaN;
+        if (!isNaN(da) && !isNaN(db) && db !== da) return db - da;
+        if (!isNaN(db)) return 1;
+        if (!isNaN(da)) return -1;
+        return 0;
+      });
   }, [cases, selectedLoc, query]);
 
   const currentLabel = useMemo(() => {
@@ -129,6 +138,7 @@ export function MalkhanaLocations({ cases, racks, onManageSections }: Props) {
               <tr>
                 <th>FIR / DD No.</th>
                 <th>Item</th>
+                <th>Quantity</th>
                 <th>Location</th>
                 <th>Seizing Officer</th>
                 <th>Status</th>
@@ -138,12 +148,13 @@ export function MalkhanaLocations({ cases, racks, onManageSections }: Props) {
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="ml-empty">
+                  <td colSpan={7} className="ml-empty">
                     No matching items in this location.
                   </td>
                 </tr>
               ) : filtered.map(c => {
                 const tone = statusTone(c.status);
+                const qtyDisplay = c.remainingQuantity || c.quantity || '—';
                 return (
                   <tr key={`${c.id}-${c.itemId || ''}`}>
                     <td className="ml-mono ml-fir">
@@ -154,6 +165,10 @@ export function MalkhanaLocations({ cases, racks, onManageSections }: Props) {
                     <td className="ml-item">
                       <div>{c.itemType}</div>
                       {c.itemId && <div className="ml-mono ml-item-sub">{c.itemId}</div>}
+                    </td>
+                    <td className="ml-qty-cell">
+                      <div className={`ml-mono ml-qty-main${c.isSplitZero ? ' zero' : ''}`}>{qtyDisplay}</div>
+                      {c.splitQtyNote && <div className="ml-qty-sub">{c.splitQtyNote}</div>}
                     </td>
                     <td className="ml-muted">{c.sectionName || c.section || '—'}</td>
                     <td>{c.seizingOfficer || '—'}</td>
