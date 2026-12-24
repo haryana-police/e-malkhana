@@ -1,38 +1,92 @@
-import { useEffect, useState } from 'react';
-
-// ============================================================================
-// SplitModal — Step 1 of the split flow (triggered from Case Property Detail).
-//
-// Flow:
-//   • User clicks "⊟ Split Item" on the detail page.
-//   • Modal asks "divide into how many splits?" (a number).
-//   • That many rows open — each with just TWO fields: Title + Description.
-//     (No quantity here — quantity is captured later on each split's movement
-//     log, so the register stays flexible and honest.)
-//
-// On save we POST the array to /api/cases/:id/splits (bulk create).  Editing
-// an existing split (title/description) and deleting a wrong split are handled
-// in the detail page's split list, not here.
-// ============================================================================
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { Split } from '../types';
 
 interface SplitDraft {
   title: string;
   description: string;
+  quantity?: string;
+}
+
+interface ParsedQty {
+  value: number;
+  unit: string;
+  baseValue: number;
+  baseUnit: 'g' | 'ml' | 'pcs';
+}
+
+function parseQty(raw?: string | null): ParsedQty | null {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  const m = s.match(/(\d+(?:\.\d+)?)\s*([a-zA-Z.]*)/);
+  if (!m) return null;
+  const value = parseFloat(m[1]);
+  if (!isFinite(value) || value < 0) return null;
+  const uRaw = (m[2] || '').toLowerCase().replace(/\.$/, '');
+  if (uRaw === 'mg') return { value, unit: 'mg', baseValue: value / 1000, baseUnit: 'g' };
+  if (uRaw === 'g' || uRaw === 'gm' || uRaw === 'gms' || uRaw === 'gram' || uRaw === 'grams') {
+    return { value, unit: 'g', baseValue: value, baseUnit: 'g' };
+  }
+  if (uRaw === 'kg' || uRaw === 'kgs' || uRaw === 'kilogram' || uRaw === 'kilograms') {
+    return { value, unit: 'kg', baseValue: value * 1000, baseUnit: 'g' };
+  }
+  if (uRaw === 'ml' || uRaw === 'millilitre' || uRaw === 'milliliter') {
+    return { value, unit: 'ml', baseValue: value, baseUnit: 'ml' };
+  }
+  if (uRaw === 'l' || uRaw === 'lt' || uRaw === 'ltr' || uRaw === 'litre' || uRaw === 'liter' || uRaw === 'litres' || uRaw === 'liters') {
+    return { value, unit: 'L', baseValue: value * 1000, baseUnit: 'ml' };
+  }
+  return { value, unit: uRaw || 'pcs', baseValue: value, baseUnit: 'pcs' };
+}
+
+function extractSplitQtyBase(s: Split, expectedBaseUnit: 'g' | 'ml' | 'pcs'): number {
+  const desc = s.description || '';
+  const m = desc.match(/Qty:\s*([0-9]+(?:\.[0-9]+)?\s*[a-zA-Z.]*)/i);
+  const parsed = m ? parseQty(m[1]) : parseQty(s.title);
+  if (!parsed || parsed.baseUnit !== expectedBaseUnit) return 0;
+  return parsed.baseValue;
+}
+
+function fmtNum(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000);
 }
 
 interface Props {
   caseId: string;
+  totalQuantity?: string;
+  existingSplits?: Split[];
   onCancel: () => void;
-  onSubmit: (drafts: SplitDraft[]) => Promise<void> | void;
+  onSubmit: (drafts: { title: string; description: string }[]) => Promise<void> | void;
   busy?: boolean;
 }
 
-const SAMPLE_TITLES = ['500g — sent for FSL', '500g — retained in Malkhana', 'Balance — sent to Police Line'];
+const SAMPLE_TITLES = ['Sent for FSL', 'Retained in Malkhana', 'Sent to Police Line'];
 
-export function SplitModal({ caseId, onCancel, onSubmit, busy = false }: Props) {
+export function SplitModal({ caseId, totalQuantity, existingSplits = [], onCancel, onSubmit, busy = false }: Props) {
   const [count, setCount] = useState<number>(2);
   const [rows, setRows] = useState<SplitDraft[]>(makeRows(2));
   const [err, setErr] = useState<string | null>(null);
+
+  const totalParsed = useMemo(() => parseQty(totalQuantity), [totalQuantity]);
+
+  const alreadyAllocated = useMemo(() => {
+    if (!totalParsed) return 0;
+    return existingSplits.reduce((sum, s) => sum + extractSplitQtyBase(s, totalParsed.baseUnit), 0);
+  }, [existingSplits, totalParsed]);
+
+  const newAllocated = useMemo(() => {
+    if (!totalParsed) return 0;
+    return rows.reduce((sum, r) => {
+      const q = (r.quantity || '').trim();
+      if (!q) return sum;
+      const p = parseQty(`${q} ${/[a-zA-Z]/.test(q) ? '' : totalParsed.unit}`);
+      if (!p || p.baseUnit !== totalParsed.baseUnit) return sum;
+      return sum + p.baseValue;
+    }, 0);
+  }, [rows, totalParsed]);
+
+  const remaining = totalParsed ? totalParsed.baseValue - alreadyAllocated - newAllocated : null;
+  const isOverLimit = remaining !== null && remaining < -1e-6;
 
   // When the count changes, grow/shrink the row array without losing typed data.
   function applyCount(n: number) {
@@ -40,7 +94,7 @@ export function SplitModal({ caseId, onCancel, onSubmit, busy = false }: Props) 
     setCount(c);
     setRows(prev => {
       const next = [...prev];
-      while (next.length < c) next.push({ title: '', description: '' });
+      while (next.length < c) next.push({ title: '', description: '', quantity: '' });
       return next.slice(0, c);
     });
   }
@@ -52,8 +106,24 @@ export function SplitModal({ caseId, onCancel, onSubmit, busy = false }: Props) 
   }
 
   async function handleSave() {
-    const cleaned = rows.map(r => ({ title: r.title.trim(), description: r.description.trim() }));
-    if (!cleaned.some(r => r.title)) {
+    if (isOverLimit && totalParsed) {
+      setErr(`Can't split quantity higher than total quantity. (Entered: ${fmtNum(alreadyAllocated + newAllocated)} ${totalParsed.baseUnit}, Total: ${fmtNum(totalParsed.baseValue)} ${totalParsed.baseUnit})`);
+      return;
+    }
+    const cleaned = rows
+      .map(r => {
+        const title = r.title.trim();
+        const rawQty = (r.quantity || '').trim();
+        const desc = r.description.trim();
+        if (rawQty && totalParsed) {
+          const qtyWithUnit = /[a-zA-Z]/.test(rawQty) ? rawQty : `${rawQty} ${totalParsed.unit}`;
+          const finalDesc = desc ? `Qty: ${qtyWithUnit} · ${desc}` : `Qty: ${qtyWithUnit}`;
+          return { title, description: finalDesc };
+        }
+        return { title, description: desc };
+      })
+      .filter(r => r.title);
+    if (!cleaned.length) {
       setErr('Add at least one split title.');
       return;
     }
@@ -61,15 +131,30 @@ export function SplitModal({ caseId, onCancel, onSubmit, busy = false }: Props) 
     await onSubmit(cleaned);
   }
 
-  return (
-    <div className="overlay open" onClick={e => { if (e.target === e.currentTarget && !busy) onCancel(); }}>
-      <div className="form-card">
+  return createPortal(
+    <div
+      className="overlay open overlay-fs"
+      style={{ zIndex: 1200 }}
+      onClick={e => { if (e.target === e.currentTarget && !busy) onCancel(); }}
+    >
+      <div className="form-card" style={{ maxHeight: '88vh', overflowY: 'auto' }}>
         <button type="button" className="tag-close" onClick={() => !busy && onCancel()} aria-label="Close">✕</button>
         <h3>Split Seized Item — {caseId}</h3>
         <div className="sub">
           One item stays as a single Malkhana entry (single MK no.). You are only
           branching its <b>movement ledger</b> into destinations.
         </div>
+
+        {totalParsed && (
+          <div className={`split-qty-bar${isOverLimit ? ' over' : ''}`}>
+            <span>Total: <b>{fmtNum(totalParsed.baseValue)} {totalParsed.baseUnit}</b></span>
+            <span>Already split: <b>{fmtNum(alreadyAllocated)} {totalParsed.baseUnit}</b></span>
+            <span>New splits: <b>{fmtNum(newAllocated)} {totalParsed.baseUnit}</b></span>
+            <span className="split-qty-rem">
+              Remaining: <b>{fmtNum(remaining ?? 0)} {totalParsed.baseUnit}</b>
+            </span>
+          </div>
+        )}
 
         <label className="full">
           Divide into how many splits?
@@ -95,16 +180,29 @@ export function SplitModal({ caseId, onCancel, onSubmit, busy = false }: Props) 
                 <input
                   value={r.title}
                   onChange={e => setRow(i, 'title', e.target.value)}
-                  placeholder="e.g. 500g send for FSL"
+                  placeholder="e.g. Sent for FSL"
                   disabled={busy}
                 />
               </label>
+              {totalParsed && (
+                <label>
+                  Quantity ({totalParsed.unit})
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={r.quantity || ''}
+                    onChange={e => setRow(i, 'quantity', e.target.value)}
+                    placeholder={`e.g. ${fmtNum(Math.max(0, totalParsed.value / count))} ${totalParsed.unit}`}
+                    disabled={busy}
+                  />
+                </label>
+              )}
               <label>
                 Description
                 <textarea
                   value={r.description}
                   onChange={e => setRow(i, 'description', e.target.value)}
-                  placeholder="any extra detail (optional)"
+                  placeholder="any extra detail"
                   rows={2}
                   disabled={busy}
                 />
@@ -113,19 +211,24 @@ export function SplitModal({ caseId, onCancel, onSubmit, busy = false }: Props) 
           ))}
         </div>
 
-        {err && <div className="form-msg show error" style={{ marginTop: 8 }}>{err}</div>}
+        {(err || isOverLimit) && (
+          <div className="form-msg show error" style={{ marginTop: 8 }}>
+            {err || (totalParsed ? `Can't split quantity higher than total quantity. (Entered: ${fmtNum(alreadyAllocated + newAllocated)} ${totalParsed.baseUnit}, Total: ${fmtNum(totalParsed.baseValue)} ${totalParsed.baseUnit})` : '')}
+          </div>
+        )}
 
         <div className="form-actions">
           <button type="button" className="btn ghost" onClick={onCancel} disabled={busy}>Cancel</button>
-          <button type="button" className="btn" onClick={handleSave} disabled={busy}>
+          <button type="button" className="btn" onClick={handleSave} disabled={busy || isOverLimit}>
             {busy ? 'Saving…' : `Create ${rows.length} split(s)`}
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
 function makeRows(n: number): SplitDraft[] {
-  return Array.from({ length: n }, () => ({ title: '', description: '' }));
+  return Array.from({ length: n }, () => ({ title: '', description: '', quantity: '' }));
 }

@@ -44,13 +44,15 @@ interface DraftItem {
   categoryId: string;
   subType: string;
   sectionLetter: string;
+  otherMalkhanaStation: string;
+  otherMalkhanaFir: string;
   catValues: Record<string, string>;
   seizingOfficer: string;
   quantity: string;
   placeOfSeizure: string;
   physicalStorage: string;
   remarks: string;
-  photo: PendingFile | null;
+  attachments: PendingFile[];
   sealSealed: string;
   sealNo: string;
   sealBy: string;
@@ -153,6 +155,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
   // In-app camera modal state (live getUserMedia capture). keyed by item localId.
   const [camOpen, setCamOpen] = useState(false);
   const [camItemId, setCamItemId] = useState<string | null>(null);
+  const [previewAtt, setPreviewAtt] = useState<PendingFile | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -367,16 +370,12 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
      }
      setFirTime(fir.firTime || '');
      setDdTime(fir.gdTime || '');
-     if (fir.gdNumber) setActualSeizureDdNo(fir.gdNumber);
-     const isoGd = toIsoDate(fir.gdDate);
-     if (isoGd) {
-       setActualSeizureDate(isoGd);
-       setActualSeizureTime(fir.gdTime || '');
-       setActualSeizureLocked(true);
-     } else {
-       setActualSeizureTime(fir.gdTime || '');
-       setActualSeizureLocked(false);
-     }
+     // Keep Seizure DD details blank — they should only auto-fill when the user
+     // selects a DD No. in the Seizure section (applySeizureGdSelection).
+     setActualSeizureDdNo('');
+     setActualSeizureDate('');
+     setActualSeizureTime('');
+     setActualSeizureLocked(false);
      const parsed = parseCmsLegalSections(fir);
      if (parsed.length) setLegalSections(parsed);
      if (!receivedBy.trim()) setReceivedBy(defaultIo(user));
@@ -397,7 +396,8 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
      setFirDate(m.firDate || '');
      setDdDate(m.ddDate || ''); setNatureOfDd(m.natureOfDd || '');
      setNameOfDeceased(m.nameOfDeceased || ''); setReportingPerson(m.reportingPerson || '');
-     setActualSeizureDdNo(m.actualSeizureDdNo || ''); setActualSeizureDate(m.actualSeizureDate || '');
+     // Do not carry over previous Seizure DD details when picking Register FIR/DD.
+     setActualSeizureDdNo(''); setActualSeizureDate(''); setActualSeizureTime(''); setActualSeizureLocked(false);
      if (!receivedBy.trim()) setReceivedBy(defaultIo(user));
      if (!seizingOfficer.trim()) setSeizingOfficer(defaultIo(user));
      setMsg({
@@ -436,7 +436,8 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
       setFirDate(fir.firDate || '');
       setDdDate(fir.ddDate || ''); setNatureOfDd(fir.natureOfDd || '');
       setNameOfDeceased(fir.nameOfDeceased || ''); setReportingPerson(fir.reportingPerson || '');
-      setActualSeizureDdNo(fir.actualSeizureDdNo || ''); setActualSeizureDate(fir.actualSeizureDate || '');
+      // Do not carry over previous Seizure DD details when looking up Register FIR/DD.
+      setActualSeizureDdNo(''); setActualSeizureDate(''); setActualSeizureTime(''); setActualSeizureLocked(false);
       // The FIR's static details are now loaded — default the Malkhana
       // receipt block (this-registration info) so the user can jump
       // straight to item entry without step 1 blocking on empty required
@@ -476,9 +477,10 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
     setItems(prev => [...prev, {
       localId: newLocalId(),
       categoryId: '', subType: '', sectionLetter: '',
+      otherMalkhanaStation: '', otherMalkhanaFir: '',
       catValues: {}, seizingOfficer,
       quantity: '1', placeOfSeizure: '', physicalStorage: '', remarks: '',
-      photo: null, sealSealed: 'Yes', sealNo: '', sealBy: '', ndpsOverride: undefined,
+      attachments: [], sealSealed: 'Yes', sealNo: '', sealBy: '', ndpsOverride: undefined,
     }]);
   }
   function removeItem(localId: string) {
@@ -487,12 +489,50 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
   function patchItem(localId: string, patch: Partial<DraftItem>) {
     setItems(prev => prev.map(it => it.localId === localId ? { ...it, ...patch } : it));
   }
-  function onPickItemPhoto(localId: string, e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    fileToDataUrl(f).then(d => patchItem(localId, { photo: { file: f, dataUrl: d } }))
-      .catch(() => setMsg({ kind: 'error', text: 'Failed to read the photo file.' }))
-      .finally(() => { e.target.value = ''; }); // reset so picking the same file again re-triggers onChange
+  function isAllowedAttachment(f: File): boolean {
+    const t = (f.type || '').toLowerCase();
+    if (t.startsWith('image/') || t.startsWith('video/') || t === 'application/pdf') return true;
+    return /\.(png|jpe?g|webp|gif|bmp|pdf|mp4|webm|mov|mkv|avi)$/i.test(f.name);
+  }
+  function attachmentKind(f: File): 'image' | 'video' | 'pdf' {
+    const t = (f.type || '').toLowerCase();
+    if (t.startsWith('video/') || /\.(mp4|webm|mov|mkv|avi)$/i.test(f.name)) return 'video';
+    if (t === 'application/pdf' || /\.pdf$/i.test(f.name)) return 'pdf';
+    return 'image';
+  }
+  function fmtFileBytes(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  function onPickItemFiles(localId: string, e: React.ChangeEvent<HTMLInputElement>) {
+    const picked = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!picked.length) return;
+    const valid = picked.filter(isAllowedAttachment);
+    const rejected = picked.length - valid.length;
+    if (rejected > 0) {
+      setMsg({ kind: 'error', text: `${rejected} file(s) skipped — only photo, video, or PDF files are allowed.` });
+    }
+    if (!valid.length) return;
+    const oversized = valid.filter(f => f.size > 25 * 1024 * 1024);
+    if (oversized.length > 0) {
+      setMsg({ kind: 'error', text: `${oversized.map(f => f.name).join(', ')} exceeded 25 MB limit.` });
+    }
+    const okFiles = valid.filter(f => f.size <= 25 * 1024 * 1024);
+    if (!okFiles.length) return;
+    Promise.all(okFiles.map(async (f) => ({ file: f, dataUrl: await fileToDataUrl(f) })))
+      .then(added => {
+        setItems(prev => prev.map(it => it.localId === localId
+          ? { ...it, attachments: [...it.attachments, ...added] }
+          : it));
+      })
+      .catch(() => setMsg({ kind: 'error', text: 'Failed to read selected file(s).' }));
+  }
+  function removeItemAttachment(localId: string, idx: number) {
+    setItems(prev => prev.map(it => it.localId === localId
+      ? { ...it, attachments: it.attachments.filter((_, i) => i !== idx) }
+      : it));
   }
   function renderCatField(localId: string, it: DraftItem, f: CategoryFieldDef) {
     const v = it.catValues[f.key] ?? '';
@@ -562,9 +602,13 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
   const refLabel = recordType === 'FIR' ? 'FIR No. (Registration)' : 'DD No. (Registration)';
 
   // ---------- validation ----------
-  // All fields are optional — no compulsory inputs (per request). Returning []
-  // means nothing blocks submission.
+  // Only the Register FIR / DD No. is mandatory (either FIR or DD, per user
+  // choice). Seizure DD No. and all other fields remain non-mandatory.
   function validateStep1(): string[] {
+    const cleaned = firNo.trim();
+    if (!cleaned && !cmsPick?.firNo) {
+      return [`Please enter ${recordType === 'FIR' ? 'FIR No.' : 'DD No.'} (Registration) before proceeding.`];
+    }
     return [];
   }
   function validateStep2(): string[] {
@@ -612,7 +656,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
           legalSections: legalSections.map(s => lsKey(s.actCode, s.sectionNo)),
           seizingOfficer: seizingOfficer.trim() ? seizingOfficer : defaultIo(user),
         },
-        items: items.map((it, idx) => {
+        items: await Promise.all(items.map(async (it) => {
           const cat = getCat(categories, it.categoryId);
           const itemFields: { key: string; value: string }[] = [];
           if (cat?.subTypes && it.subType) itemFields.push({ key: 'sub_type', value: it.subType });
@@ -627,26 +671,49 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
             const cls = it.ndpsOverride ?? classifyNdps(it.subType, it.catValues['quantity_seized'] || '');
             if (cls !== 'Unknown') itemFields.push({ key: 'quantity_class', value: cls });
           }
+          // Upload all attachments (photo / video / PDF) and store metadata array.
+          let primaryPhotoDataUrl: string | undefined;
+          if (it.attachments.length > 0) {
+            const uploadedMeta: { name: string; url: string; mime: string; bytes: number }[] = [];
+            for (const att of it.attachments) {
+              const up = await api.upload(att.file.name, att.dataUrl);
+              uploadedMeta.push({ name: att.file.name, url: up.url, mime: up.mime, bytes: up.bytes });
+              if (!primaryPhotoDataUrl && attachmentKind(att.file) === 'image') {
+                primaryPhotoDataUrl = att.dataUrl;
+              }
+            }
+            itemFields.push({ key: 'attachments', value: JSON.stringify(uploadedMeta) });
+          }
+          const isOtherMalkhana = it.sectionLetter === '__OTHER_MALKHANA__';
+          if (isOtherMalkhana) {
+            const st = it.otherMalkhanaStation.trim();
+            const ofir = it.otherMalkhanaFir.trim();
+            if (st) itemFields.push({ key: 'other_malkhana_station', value: st });
+            if (ofir) itemFields.push({ key: 'other_malkhana_fir', value: ofir });
+          }
+          const combinedStorage = isOtherMalkhana && it.otherMalkhanaStation.trim()
+            ? `Other Malkhana: ${it.otherMalkhanaStation.trim()}${it.otherMalkhanaFir.trim() ? ` (${it.otherMalkhanaFir.trim()})` : ''}`
+            : it.physicalStorage;
           return {
             itemType: (cat?.subTypes && it.subType) ? `${cat.label} — ${it.subType}` : (cat?.label || ''),
-            sectionLetter: it.sectionLetter,
+            sectionLetter: isOtherMalkhana ? '' : it.sectionLetter,
             category: it.categoryId,
             subType: it.subType,
-            malkhanaSection: it.sectionLetter,
+            malkhanaSection: isOtherMalkhana ? 'OTHER_MALKHANA' : it.sectionLetter,
             legalSections: legalSections.map(s => lsKey(s.actCode, s.sectionNo)),
             seizingOfficer: it.seizingOfficer,
             quantity: it.quantity,
             placeOfSeizure: it.placeOfSeizure,
-            physicalStorage: it.physicalStorage,
+            physicalStorage: combinedStorage,
             remarks: it.remarks,
-            photo: it.photo?.dataUrl,
+            photo: primaryPhotoDataUrl,
             status: 'Seized',
             sealSealed: it.sealSealed,
             sealNo: it.sealNo,
             sealBy: it.sealBy,
             popupFields: itemFields,
           };
-        }),
+        })),
       });
       const ids = res.items.map(i => i.itemId).join(', ');
       setMsg({ kind: 'ok', text: `Registered ${res.items.length} item(s) under ${fullNo}. Sr. No(s): ${ids}. Status: Seized.` });
@@ -742,7 +809,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                     </div>
                   </label>
 
-                  <label>{refLabel}
+                  <label><span>{refLabel} <span style={{ color: 'var(--seal-red)' }} aria-hidden="true">*</span></span>
                     <div className="rc-fir-row fir-typeahead" ref={firBoxRef}>
                       <input
                         type="text"
@@ -1092,8 +1159,29 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                           <select value={it.sectionLetter} onChange={e => patchItem(it.localId, { sectionLetter: e.target.value })}>
                             <option value="">— select location —</option>
                             {racks.map(r => <option key={r.letter} value={r.letter}>Part {r.letter} — {r.name}</option>)}
+                            <option value="__OTHER_MALKHANA__">Other Malkhana (Held at another PS)</option>
                           </select>
                         </label>
+                        {it.sectionLetter === '__OTHER_MALKHANA__' && (
+                          <>
+                            <label>Malkhana / Police Station Name
+                              <input
+                                type="text"
+                                value={it.otherMalkhanaStation}
+                                onChange={e => patchItem(it.localId, { otherMalkhanaStation: e.target.value })}
+                                placeholder="e.g. PS Sector-5, Panchkula"
+                              />
+                            </label>
+                            <label>Other PS FIR / DD No.
+                              <input
+                                type="text"
+                                value={it.otherMalkhanaFir}
+                                onChange={e => patchItem(it.localId, { otherMalkhanaFir: e.target.value })}
+                                placeholder="e.g. FIR 214/2026 or DD 41/2026"
+                              />
+                            </label>
+                          </>
+                        )}
 
                         {/* Quantity is hidden for Narcotics / NDPS, Arms & Ammunition,
                             Cash & Valuables, Jewellery and Vehicle (not a highlighted
@@ -1173,47 +1261,77 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
 
                         {renderNdpsClassBadge(it)}
 
-                        <label className="full">Item Description (detailed — brand, colour, size, marks) <span className="opt-tag">(optional)</span>
+                        <label className="full">Item Description (detailed — brand, colour, size, marks)
                           <textarea value={it.remarks} onChange={e => patchItem(it.localId, { remarks: e.target.value })} placeholder="Detailed description" />
                         </label>
-                        <label className="full">Photo of the seized object <span className="opt-tag">(optional)</span>
-                          <div className="file-field">
-                            {!it.photo && (
-                              <button
-                                type="button"
-                                className="btn small camera-btn"
-                                onClick={() => { setCamItemId(it.localId); setCamOpen(true); }}
-                                disabled={busy}
-                                title="Open camera"
-                              >📷 Camera</button>
-                            )}
-                            <input
-                              type="file"
-                              accept="image/*"
-                              capture="environment"
-                              onChange={e => onPickItemPhoto(it.localId, e)}
-                              disabled={busy}
-                            />
-                            {it.photo && (
-                              <>
-                                <img className="file-thumb" src={it.photo.dataUrl} alt="preview" />
-                                <span className="file-info"><b>{it.photo.file.name}</b></span>
-                                <button
-                                  type="button"
-                                  className="btn small camera-btn"
-                                  onClick={() => { setCamItemId(it.localId); setCamOpen(true); }}
-                                  disabled={busy}
-                                >📷 Retake</button>
-                                <button
-                                  type="button"
-                                  className="file-remove"
-                                  onClick={() => patchItem(it.localId, { photo: null })}
-                                  disabled={busy}
-                                >Remove</button>
-                              </>
+                        <div className="full rc-att-field">
+                          <div className="rc-att-head">
+                            <span>Attachments (Photo / Video / PDF)</span>
+                            {it.attachments.length > 0 && (
+                              <span className="rc-att-count">{it.attachments.length} file{it.attachments.length === 1 ? '' : 's'} attached</span>
                             )}
                           </div>
-                        </label>
+                          <div className="rc-att-drop">
+                            <button
+                              type="button"
+                              className="btn small camera-btn"
+                              onClick={() => { setCamItemId(it.localId); setCamOpen(true); }}
+                              disabled={busy}
+                              title="Open camera"
+                            >📷 Camera</button>
+                            <label className="rc-att-pick">
+                              + Choose Files
+                              <input
+                                type="file"
+                                multiple
+                                accept="image/*,video/*,application/pdf"
+                                onChange={e => onPickItemFiles(it.localId, e)}
+                                disabled={busy}
+                                style={{ display: 'none' }}
+                              />
+                            </label>
+                            <span className="rc-att-note">* Only photo / video / PDF allowed</span>
+                          </div>
+                          {it.attachments.length > 0 && (
+                            <div className="rc-att-grid">
+                              {it.attachments.map((att, ai) => {
+                                const kind = attachmentKind(att.file);
+                                return (
+                                  <div key={`${att.file.name}-${ai}`} className="rc-att-card">
+                                    <div
+                                      className="rc-att-thumb"
+                                      onClick={() => setPreviewAtt(att)}
+                                      title="Click to preview"
+                                    >
+                                      {kind === 'image' && <img src={att.dataUrl} alt={att.file.name} />}
+                                      {kind === 'video' && <video src={att.dataUrl} muted />}
+                                      {kind === 'pdf' && <span className="rc-att-badge pdf">PDF</span>}
+                                    </div>
+                                    <div className="rc-att-meta">
+                                      <div className="rc-att-name" title={att.file.name}>{att.file.name}</div>
+                                      <div className="rc-att-row">
+                                        <span>{fmtFileBytes(att.file.size)}</span>
+                                        <span className="rc-att-btns">
+                                          <button
+                                            type="button"
+                                            className="rc-att-btn"
+                                            onClick={() => setPreviewAtt(att)}
+                                          >Preview</button>
+                                          <button
+                                            type="button"
+                                            className="rc-att-btn del"
+                                            onClick={() => removeItemAttachment(it.localId, ai)}
+                                            disabled={busy}
+                                          >Remove</button>
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -1250,9 +1368,33 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
       <CameraCaptureModal
         open={camOpen}
         title="Capture Photo of Seized Object"
-        onCapture={(dataUrl, file) => { if (camItemId) patchItem(camItemId, { photo: { file, dataUrl } }); }}
+        onCapture={(dataUrl, file) => {
+          if (camItemId) {
+            setItems(prev => prev.map(it => it.localId === camItemId
+              ? { ...it, attachments: [...it.attachments, { file, dataUrl }] }
+              : it));
+          }
+        }}
         onClose={() => { setCamOpen(false); setCamItemId(null); }}
       />
+      {previewAtt && (() => {
+        const kind = attachmentKind(previewAtt.file);
+        return (
+          <div className="rc-att-modal-bg" onClick={e => { if (e.target === e.currentTarget) setPreviewAtt(null); }}>
+            <div className="rc-att-modal">
+              <div className="rc-att-modal-head">
+                <span className="rc-att-modal-title">{previewAtt.file.name} ({fmtFileBytes(previewAtt.file.size)})</span>
+                <button type="button" className="rc-att-btn" onClick={() => setPreviewAtt(null)}>Close</button>
+              </div>
+              <div className="rc-att-modal-body">
+                {kind === 'image' && <img src={previewAtt.dataUrl} alt={previewAtt.file.name} />}
+                {kind === 'video' && <video src={previewAtt.dataUrl} controls />}
+                {kind === 'pdf' && <iframe src={previewAtt.dataUrl} title={previewAtt.file.name} />}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {previewRecord && (
         <div
           className="overlay open"

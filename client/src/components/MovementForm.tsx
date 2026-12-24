@@ -210,7 +210,7 @@ export function MovementForm(props: Props) {
 
         {/* ATTACH DOCUMENT — camera + device picker */}
         <label className="full">
-          Attach document (optional)
+          Attach document
           <div className="attach-row" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn ghost small"
               onClick={() => cameraInputRef.current?.click()}

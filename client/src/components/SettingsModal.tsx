@@ -1678,10 +1678,10 @@ function DailySubmissionsTab() {
                       <option value="time">Time</option>
                     </select>
                   </label>
-                  <label>Unit (optional)
+                  <label>Unit
                     <input value={fieldDraft.unit} onChange={e => setFieldDraft(d => d && { ...d, unit: e.target.value })} placeholder="e.g. g/kg, Rs., ml" />
                   </label>
-                  <label>Placeholder hint (optional)
+                  <label>Placeholder hint
                     <input value={fieldDraft.placeholder} onChange={e => setFieldDraft(d => d && { ...d, placeholder: e.target.value })} placeholder="e.g. 250 g / 1.2 kg" />
                   </label>
                 </div>
@@ -1715,7 +1715,7 @@ function DailySubmissionsTab() {
                       {SECTION_LETTERS.map(l => <option key={l} value={l}>Part {l}</option>)}
                     </select>
                   </label>
-                  <label>Sub-Type Label (optional)
+                  <label>Sub-Type Label
                     <input value={catDraft.subTypeLabel} onChange={e => setCatDraft(d => d && { ...d, subTypeLabel: e.target.value })} placeholder="e.g. Explosive Type" />
                   </label>
                   <label>Sub-Type Control
@@ -1972,7 +1972,7 @@ function MovementLogsManager() {
         </div>
         <label className="sub" style={{ margin: 0 }}>Purpose</label>
         <input value={d.purpose} onChange={e => onChange(patchDraft(d, 'purpose', e.target.value))} placeholder="e.g. Seizure check-in, FSL dispatch" />
-        <label className="sub" style={{ margin: 0 }}>Set case status (optional)</label>
+        <label className="sub" style={{ margin: 0 }}>Set case status</label>
         <select value={d.status} onChange={e => onChange(patchDraft(d, 'status', e.target.value))}>
           <option value="">— no change —</option>
           {MOVEMENT_STATUSES.map(s => (

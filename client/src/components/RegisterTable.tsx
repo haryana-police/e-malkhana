@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { CaseRow, CaseStatus } from '../types';
 
@@ -172,6 +172,7 @@ export function RegisterTable({
   const [openCol, setOpenCol] = useState<ColKey | null>(null);
   const [colFilters, setColFilters] = useState<Partial<Record<ColKey, string>>>({});
   const [statusFilter, setStatusFilter] = useState<CaseStatus[]>([]);
+  const [expandedFirs, setExpandedFirs] = useState<Record<string, boolean>>({});
   // "Take Action" popover: anchored to the clicked button. `place` picks
   // above (preferred) or below when there isn't enough room above.
   const [openActionsFor, setOpenActionsFor] = useState<{
@@ -236,6 +237,15 @@ export function RegisterTable({
   }
   const colFilterCount = TEXT_COLS.filter(isColFiltered).length + (statusFilter.length ? 1 : 0);
 
+  function firGroupKey(c: CaseRow): string | null {
+    const raw = (c.firNo || '').trim();
+    if (!raw || raw === 'FIR' || raw === 'DD' || /^MK-/i.test(raw)) return null;
+    return raw.toUpperCase();
+  }
+  function toggleFirGroup(key: string) {
+    setExpandedFirs(prev => ({ ...prev, [key]: !prev[key] }));
+  }
+
   const columns: Record<ColKey, ColumnDef> = {
     sno: {
       key: 'sno', label: '#', className: 'col-sno', locked: true,
@@ -245,20 +255,38 @@ export function RegisterTable({
       key: 'id', label: 'FIR / DD', className: 'col-id',
       render: (c) => {
         const hasFir = Boolean(c.firNo && c.firNo !== 'FIR' && c.firNo !== 'DD' && !c.firNo.startsWith('MK-'));
+        const gKey = firGroupKey(c);
+        const gCount = gKey ? (firCounts[gKey] || 1) : 1;
+        const isExpanded = gKey ? !!expandedFirs[gKey] : false;
         return (
           <td className="fir">
-            <Link
-              to={`/case-property/${encodeURIComponent(c.id)}`}
-              className="case-link"
-              onClick={(e) => e.stopPropagation()}
-              title={`Open detail page for ${c.itemId || c.id}`}
-            >
-              {hasFir ? (
-                c.firNo
-              ) : (
-                <span style={{ color: 'var(--text-muted, #999)', fontStyle: 'italic' }}>—</span>
+            <span className="fir-cell-inner">
+              <Link
+                to={`/case-property/${encodeURIComponent(c.id)}`}
+                className="case-link"
+                onClick={(e) => e.stopPropagation()}
+                title={`Open detail page for ${c.itemId || c.id}`}
+              >
+                {hasFir ? (
+                  c.firNo
+                ) : (
+                  <span style={{ color: 'var(--text-muted, #999)', fontStyle: 'italic' }}>—</span>
+                )}
+              </Link>
+              {gKey && gCount > 1 && (
+                <button
+                  type="button"
+                  className={`fir-count-badge${isExpanded ? ' open' : ''}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleFirGroup(gKey);
+                  }}
+                  title={isExpanded ? `Collapse ${gCount} entries under ${c.firNo}` : `Show all ${gCount} entries under ${c.firNo}`}
+                >
+                  {gCount} items {isExpanded ? '▲' : '▼'}
+                </button>
               )}
-            </Link>
+            </span>
           </td>
         );
       },
@@ -400,9 +428,30 @@ export function RegisterTable({
     return 0;
   });
 
-  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  // Group rows sharing the same FIR/DD No. so multiple seized items under one
+  // case stay together on the same page and expand cleanly with full columns.
+  const firCounts: Record<string, number> = {};
+  const grouped: { key: string; groupKey: string | null; items: CaseRow[] }[] = [];
+  const groupIdx = new Map<string, number>();
+  for (const c of sorted) {
+    const gk = firGroupKey(c);
+    if (gk) {
+      firCounts[gk] = (firCounts[gk] || 0) + 1;
+      const existing = groupIdx.get(gk);
+      if (existing != null) {
+        grouped[existing].items.push(c);
+        continue;
+      }
+      groupIdx.set(gk, grouped.length);
+      grouped.push({ key: `fir:${gk}`, groupKey: gk, items: [c] });
+    } else {
+      grouped.push({ key: `case:${c.id}`, groupKey: null, items: [c] });
+    }
+  }
+
+  const totalPages = Math.max(1, Math.ceil(grouped.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
-  const shown = sorted.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const shownGroups = grouped.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
     <div className="register-wrap">
@@ -519,7 +568,7 @@ export function RegisterTable({
           <div className="rt-pager rt-pager-inline">
             <button className="pg-btn" disabled={safePage === 1} onClick={() => setPage(p => Math.max(1, p - 1))} title="Previous">‹ Prev</button>
             <button className="pg-btn" disabled={safePage === totalPages} onClick={() => setPage(p => Math.min(totalPages, p + 1))} title="Next">Next ›</button>
-            <span className="pg-info">Page {safePage} of {totalPages} · {shown.length} entries</span>
+            <span className="pg-info">Page {safePage} of {totalPages} · {shownGroups.reduce((sum, g) => sum + g.items.length, 0)} entries</span>
           </div>
         )}
       </div>
@@ -621,20 +670,61 @@ export function RegisterTable({
               </tr>
             </thead>
             <tbody>
-              {shown.map((c, i) => (
-                <tr
-                  key={c.id}
-                  className="row-clickable"
-                  onClick={() => navigate(`/case-property/${encodeURIComponent(c.id)}`, { state: { sno: i + 1 } })}
-                  onKeyDown={(e) => { if (e.key === 'Enter') navigate(`/case-property/${encodeURIComponent(c.id)}`, { state: { sno: i + 1 } }); }}
-                  tabIndex={0}
-                  role="link"
-                  aria-label={`Open ${c.id} detail page`}
-                  title={`Open ${c.id} detail page`}
-                >
-                  {order.map((key) => columns[key].render(c, i))}
-                </tr>
-              ))}
+              {shownGroups.map((g, gi) => {
+                const primary = g.items[0];
+                const isExpanded = !!(g.groupKey && expandedFirs[g.groupKey]);
+                const snoIndex = (safePage - 1) * PAGE_SIZE + gi;
+                return (
+                  <Fragment key={g.key}>
+                    <tr
+                      key={primary.id}
+                      className="row-clickable"
+                      onClick={() => navigate(`/case-property/${encodeURIComponent(primary.id)}`, { state: { sno: snoIndex + 1 } })}
+                      onKeyDown={(e) => { if (e.key === 'Enter') navigate(`/case-property/${encodeURIComponent(primary.id)}`, { state: { sno: snoIndex + 1 } }); }}
+                      tabIndex={0}
+                      role="link"
+                      aria-label={`Open ${primary.id} detail page`}
+                      title={`Open ${primary.id} detail page`}
+                    >
+                      {order.map((key) => columns[key].render(primary, snoIndex))}
+                    </tr>
+                    {isExpanded && g.items.slice(1).map((sub, si) => (
+                      <tr
+                        key={sub.id}
+                        className="row-clickable fir-sub-row"
+                        onClick={() => navigate(`/case-property/${encodeURIComponent(sub.id)}`, { state: { sno: snoIndex + 1 } })}
+                        onKeyDown={(e) => { if (e.key === 'Enter') navigate(`/case-property/${encodeURIComponent(sub.id)}`, { state: { sno: snoIndex + 1 } }); }}
+                        tabIndex={0}
+                        role="link"
+                        aria-label={`Open ${sub.itemId || sub.id} detail page`}
+                        title={`Open detail page for ${sub.itemId || sub.id}`}
+                      >
+                        {order.map((key) => {
+                          if (key === 'sno') {
+                            return <td key={key} className="sno fir-sub-sno" aria-label={`Sub-item ${si + 2}`}>•</td>;
+                          }
+                          if (key === 'id') {
+                            return (
+                              <td key={key} className="fir fir-sub-id">
+                                <Link
+                                  to={`/case-property/${encodeURIComponent(sub.id)}`}
+                                  className="case-link"
+                                  onClick={(e) => e.stopPropagation()}
+                                  title={`Open detail page for ${sub.itemId || sub.id}`}
+                                >
+                                  <span className="fir-sub-arrow" aria-hidden="true">↳</span>
+                                  {sub.firNo || sub.id}
+                                </Link>
+                              </td>
+                            );
+                          }
+                          return columns[key].render(sub, snoIndex);
+                        })}
+                      </tr>
+                    ))}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>

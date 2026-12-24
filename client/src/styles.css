@@ -800,15 +800,15 @@ tbody tr:hover{ background: rgba(140,122,84,0.05); }
 
 /* Fixed-width column model — percentages match the reference HTML so the
    table fills the container with no wasted horizontal real estate. */
-.register-table .col-sno{        width:4%;   }
-.register-table .col-id{         width:12%;  min-width:118px; }
+.register-table .col-sno{        width:56px !important; min-width:56px !important; }
+.register-table .col-id{         width:13%;  min-width:136px; }
 /* A CMS FIR/GD number ("FIR/0569/2026") or a U/S string ("BNS: 306 | BNS: 351")
    must never squeeze the neighbouring columns: clip it, full value on hover.
    NB the BODY cells carry their own classes (fir / us-section), not the th ones.
    The cells need an explicit width (th % + max-width) — overflow on a cell in an
    auto-layout table is NOT clipped, and a bare `max-width:0` collapses it. */
 .register-table tbody td.fir{
-  overflow:hidden; max-width:120px;
+  overflow:hidden; max-width:155px;
 }
 .register-table tbody td.us-section{
   overflow: visible;
@@ -1064,28 +1064,39 @@ tr.row-clickable:focus-visible { box-shadow: inset 2px 0 0 var(--khaki); }
 }
 .alert-row.warn .alert-days{ color: #7a4b15; background: var(--amber-bg); border: 1px solid rgba(147,100,30,0.35); }
 
-/* modal */
+/* modal — ALWAYS center cleanly in the full viewport above header & sidebar */
 .overlay{
-  position:fixed; inset:0; background: rgba(20,36,61,0.55);
-  display:none; align-items:center; justify-content:center; z-index:100;
+  position:fixed !important;
+  inset:0 !important;
+  left:0 !important;
+  right:0 !important;
+  top:0 !important;
+  bottom:0 !important;
+  width:100vw !important;
+  height:100vh !important;
+  height:100dvh !important;
+  max-height:100vh !important;
+  background: rgba(14,40,65,0.58);
+  display:none;
+  align-items:center !important;
+  justify-content:center !important;
+  z-index:1200 !important;
   padding:20px;
+  overflow:hidden !important;
 }
-/* On desktop the sidebar is fixed at 250px and the content area begins there.
-   Center modals within the CONTENT area only (right of the sidebar) so a popup
-   never overlaps the left navigation. Below 768px the sidebar becomes an
-   off-canvas drawer, so we drop back to full-viewport centering. */
 @media (min-width: 769px){
-  .overlay{ left:250px; right:0; padding-left:24px; padding-right:24px; }
-  /* When the sidebar is collapsed to the 64px mini-rail, the content area
-     starts at 64px — recenter modals accordingly. */
-  body:has(.sidebar.rail-mode) .overlay{ left:64px; }
+  .overlay{ left:0 !important; right:0 !important; padding:24px; }
+  body:has(.sidebar.rail-mode) .overlay{ left:0 !important; }
 }
-/* The System Setting surface is a standalone screen, not a popup that
-   sits beside the left nav. Stretch it across the FULL viewport (left:0)
-   so the sidebar is dimmed/hidden behind the backdrop while settings is
-   open — matching how every other modal already behaves on mobile. */
-.overlay.overlay-fs{ left:0; right:0; padding-left:24px; padding-right:24px; }
-.overlay.open{ display:flex; }
+.overlay.overlay-fs{ left:0 !important; right:0 !important; padding:24px; }
+.overlay.open{ display:flex !important; }
+.overlay > .form-card,
+.overlay > .tag-card,
+.overlay > .timeline-card{
+  margin: auto !important;
+  max-height: 88vh;
+  overflow-y: auto;
+}
 .tag-card{
   background: var(--white-paper);
   width:340px;
@@ -6634,6 +6645,315 @@ input, select, textarea{
   color: var(--slate-soft);
   padding: 20px 12px !important;
 }
+
+/* ============ REGISTER: GROUPED MULTIPLE FIR/DD ENTRIES ============ */
+.fir-cell-inner{
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fir-count-badge{
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--ink-navy);
+  background: var(--ink-navy);
+  color: #FAF7EE;
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fir-count-badge:hover{
+  background: var(--ink-navy-light);
+}
+.fir-count-badge.open{
+  background: var(--khaki);
+  border-color: var(--khaki);
+  color: #FFFFFF;
+}
+tr.fir-sub-row td{
+  background: #FAF7EE !important;
+}
+tr.fir-sub-row:hover td{
+  background: #F3EDE0 !important;
+}
+tr.fir-sub-row td:first-child{
+  border-left: 3px solid var(--khaki);
+}
+.fir-sub-sno{
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--khaki) !important;
+  white-space: nowrap !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  text-align: center;
+  padding-left: 4px !important;
+  padding-right: 4px !important;
+}
+.fir-sub-id .case-link{
+  color: var(--slate-soft);
+  font-size: 12px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+}
+.fir-sub-arrow{
+  margin-right: 3px;
+  color: var(--khaki);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* ============ REGISTER CASE: MULTI-FILE ATTACHMENTS ============ */
+.rc-att-field{
+  grid-column: 1 / -1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rc-att-head{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--slate-soft);
+}
+.rc-att-count{
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--ink-navy);
+}
+.rc-att-drop{
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1.5px dashed var(--khaki);
+  border-radius: 6px;
+  background: var(--white-paper);
+}
+.rc-att-pick{
+  display: inline-flex;
+  align-items: center;
+  width: auto !important;
+  flex: 0 0 auto;
+  padding: 6px 14px;
+  border: 1px solid var(--khaki);
+  border-radius: 5px;
+  background: #FFFFFF;
+  color: var(--ink-navy);
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+.rc-att-pick:hover{
+  background: var(--paper-dark);
+}
+.rc-att-note{
+  font-size: 11px;
+  color: var(--slate-soft);
+  margin-left: auto;
+  white-space: nowrap;
+}
+.rc-att-grid{
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+  margin-top: 2px;
+}
+.rc-att-card{
+  background: var(--white-paper);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.rc-att-thumb{
+  height: 88px;
+  background: var(--paper-dark);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  overflow: hidden;
+}
+.rc-att-thumb img,
+.rc-att-thumb video{
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rc-att-badge{
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: var(--ink-navy);
+  color: #FAF7EE;
+}
+.rc-att-badge.pdf{ background: var(--seal-red); }
+.rc-att-meta{
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rc-att-name{
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-navy);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rc-att-row{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--slate-soft);
+}
+.rc-att-btns{
+  display: inline-flex;
+  gap: 4px;
+}
+.rc-att-btn{
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-navy);
+  cursor: pointer;
+}
+.rc-att-btn:hover{ background: var(--paper-dark); }
+.rc-att-btn.del{
+  color: var(--seal-red);
+  border-color: rgba(162, 62, 44, 0.35);
+}
+.rc-att-modal-bg{
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 36, 61, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  z-index: 900;
+}
+.rc-att-modal{
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  width: 96vw;
+  height: 94vh;
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+}
+.rc-att-modal-head{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  background: var(--paper-dark);
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.rc-att-modal-title{
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-navy);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rc-att-modal-body{
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--white-paper);
+}
+.rc-att-modal-body img,
+.rc-att-modal-body video{
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 4px;
+}
+.rc-att-modal-body iframe{
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #FFFFFF;
+}
+@media (max-width: 560px){
+  .rc-att-note{ margin-left: 0; width: 100%; }
+}
+
+/* ============ SPLIT MODAL: QUANTITY TRACKER BAR ============ */
+.split-qty-bar{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  background: var(--white-paper);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--olive);
+  border-radius: 5px;
+  font-size: 12.5px;
+  color: var(--slate);
+}
+.split-qty-bar b{
+  font-family: 'IBM Plex Mono', monospace;
+  color: var(--ink-navy);
+}
+.split-qty-bar.over{
+  background: var(--seal-red-bg);
+  border-color: rgba(162, 62, 44, 0.45);
+  border-left-color: var(--seal-red);
+}
+.split-qty-bar.over .split-qty-rem,
+.split-qty-bar.over .split-qty-rem b{
+  color: var(--seal-red);
+}
 @media (max-width: 640px){
   .ml-search{ width: 100%; }
   .ml-strip{ grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -6805,4 +7125,19 @@ table.movements-table tbody tr:hover td{
 }
 .ss5-audit-tbl .mono{
   font-size: 12px !important;
+}
+
+/* Crisp readable ghost danger buttons (e.g. Remove photo, Delete, Pause) */
+.btn.ghost.danger,
+.edit-photo-btn.danger{
+  background: #fdeceb !important;
+  color: #b42318 !important;
+  border: 1.5px solid #e08d87 !important;
+  font-weight: 700 !important;
+}
+.btn.ghost.danger:hover:not(:disabled),
+.edit-photo-btn.danger:hover:not(:disabled){
+  background: #b42318 !important;
+  color: #ffffff !important;
+  border-color: #b42318 !important;
 }

@@ -72,7 +72,7 @@ app.use(cors());
 // Body-size cap. 256kb was too small for /api/cases/batch when a registration
 // inlines base64 photo data-URLs (esp. multi-item batches) -> 413. Raised to
 // 4mb; override via MAX_JSON_BODY. Keep <= platform cap (Vercel hobby ~4.5MB).
-app.use(express.json({ limit: process.env.MAX_JSON_BODY || '4mb' }));
+app.use(express.json({ limit: process.env.MAX_JSON_BODY || '60mb' }));
 
 // Audit context middleware: every request gets `req.mm = { id, name }` from
 // the X-MM-Id header (set by the client).  Falls back to 'anonymous' for
@@ -991,12 +991,15 @@ app.post('/api/upload', async (req, res) => {
   if (!name || !dataUrl) return res.status(400).json({ error: 'name and dataUrl are required' });
   const m = /^data:([^;]+);base64,(.+)$/.exec(dataUrl);
   if (!m) return res.status(400).json({ error: 'dataUrl must be data:<mime>;base64,<...>' });
-  const mime = m[1];
-  const ext = mime.split('/')[1] || 'bin';
+  const mime = m[1].toLowerCase();
+  const isAllowed = mime.startsWith('image/') || mime.startsWith('video/') || mime === 'application/pdf';
+  if (!isAllowed) return res.status(400).json({ error: 'Only photo, video, or PDF files are allowed' });
+  const extRaw = (mime.split('/')[1] || 'bin').replace(/[^a-z0-9]+/gi, '').toLowerCase();
+  const ext = extRaw === 'quicktime' ? 'mov' : extRaw === 'jpeg' ? 'jpg' : extRaw;
   const safeName = name.replace(/[^a-z0-9._-]+/gi, '-').slice(0, 80);
   const filename = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safeName}.${ext}`;
   const buf = Buffer.from(m[2], 'base64');
-  if (buf.length > 10 * 1024 * 1024) return res.status(413).json({ error: 'file too large (10MB max)' });
+  if (buf.length > 25 * 1024 * 1024) return res.status(413).json({ error: 'file too large (25MB max)' });
   const url = writeUpload(filename, buf);
   await auditMm(req, 'file.upload', name, `Uploaded ${humanBytes(buf.length)} (${mime}) → ${url}`);
   res.status(201).json({ url, filename, mime, bytes: buf.length });
@@ -1941,6 +1944,30 @@ app.get('/api/cases/:id/splits', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+function parseQtyServer(raw) {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  const m = s.match(/(\d+(?:\.\d+)?)\s*([a-zA-Z.]*)/);
+  if (!m) return null;
+  const value = parseFloat(m[1]);
+  if (!Number.isFinite(value) || value < 0) return null;
+  const u = (m[2] || '').toLowerCase().replace(/\.$/, '');
+  if (u === 'mg') return { value, baseValue: value / 1000, baseUnit: 'g' };
+  if (u === 'g' || u === 'gm' || u === 'gms' || u === 'gram' || u === 'grams') return { value, baseValue: value, baseUnit: 'g' };
+  if (u === 'kg' || u === 'kgs' || u === 'kilogram' || u === 'kilograms') return { value, baseValue: value * 1000, baseUnit: 'g' };
+  if (u === 'ml' || u === 'millilitre' || u === 'milliliter') return { value, baseValue: value, baseUnit: 'ml' };
+  if (u === 'l' || u === 'lt' || u === 'ltr' || u === 'litre' || u === 'liter' || u === 'litres' || u === 'liters') return { value, baseValue: value * 1000, baseUnit: 'ml' };
+  return { value, baseValue: value, baseUnit: 'pcs' };
+}
+
+function splitQtyBaseServer(split, expectedBaseUnit) {
+  const desc = String(split?.description || '');
+  const m = desc.match(/Qty:\s*([0-9]+(?:\.[0-9]+)?\s*[a-zA-Z.]*)/i);
+  const parsed = m ? parseQtyServer(m[1]) : parseQtyServer(split?.title);
+  if (!parsed || parsed.baseUnit !== expectedBaseUnit) return 0;
+  return parsed.baseValue;
+}
+
 // Bulk-create N splits from the Split modal (count -> N title/desc rows).
 app.post('/api/cases/:id/splits', async (req, res, next) => {
   try {
@@ -1952,6 +1979,19 @@ app.post('/api/cases/:id/splits', async (req, res, next) => {
       .map(x => ({ title: movementText(x?.title), description: movementText(x?.description) || '' }))
       .filter(x => x.title);
     if (!cleaned.length) { const e = new Error('at least one split with a title is required'); e.status = 400; throw e; }
+
+    // Enforce sum(existing + new split quantities) <= total item quantity when parseable.
+    const totalParsed = parseQtyServer(c.quantity);
+    if (totalParsed) {
+      const existingSplits = (getDb().splits || []).filter(s => s.caseId === c.id);
+      const already = existingSplits.reduce((sum, s) => sum + splitQtyBaseServer(s, totalParsed.baseUnit), 0);
+      const incoming = cleaned.reduce((sum, s) => sum + splitQtyBaseServer(s, totalParsed.baseUnit), 0);
+      if (already + incoming > totalParsed.baseValue + 1e-6) {
+        const e = new Error(`Can't split quantity higher than total quantity. (Entered: ${Math.round((already + incoming) * 1000) / 1000} ${totalParsed.baseUnit}, Total: ${Math.round(totalParsed.baseValue * 1000) / 1000} ${totalParsed.baseUnit})`);
+        e.status = 400;
+        throw e;
+      }
+    }
     const created = [];
     await mutate(d => {
       const base = nextSplitId();

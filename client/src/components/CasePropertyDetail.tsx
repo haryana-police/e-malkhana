@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, Link } from 'react-router-dom';
 import { api } from '../api';
 import type {
@@ -1062,7 +1063,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                                 className="mv-edit-desc"
                                 value={editSplitDesc}
                                 onChange={e => setEditSplitDesc(e.target.value)}
-                                placeholder="Description (optional)"
+                                placeholder="Description"
                                 rows={2}
                                 disabled={busy}
                               />
@@ -1107,7 +1108,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
           ============================================================ */}
 
       {/* Log New Movement */}
-      {showLog && (
+      {showLog && createPortal(
         <div className="overlay open" onClick={e => { if (e.target === e.currentTarget && !logBusy) setShowLog(false); }}>
           <div className="form-card">
             <button type="button" className="tag-close" onClick={() => setShowLog(false)} aria-label="Close">✕</button>
@@ -1140,13 +1141,21 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
             />
             {logErr && <div className="form-msg show error" style={{ marginTop: 8 }}>{logErr}</div>}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Split Item modal */}
       {showSplit && (
         <SplitModal
           caseId={c.id}
+          totalQuantity={
+            caseProperty?.fields?.find(f => f.key === 'quantity_seized')?.value
+            || caseProperty?.quantity
+            || c.quantity
+            || ''
+          }
+          existingSplits={splits}
           busy={splitBusy}
           onCancel={() => setShowSplit(false)}
           onSubmit={handleCreateSplits}
@@ -1170,7 +1179,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
         // Photo preview — pick the freshly captured data-URL if any, else
         // the original server URL (read-only).
         const previewPhoto = edPhotoDataUrl === null ? edPhotoOriginalUrl : edPhotoDataUrl;
-        return (
+        return createPortal(
         <div className="overlay open" onClick={e => { if (e.target === e.currentTarget && !editBusy) setShowEdit(false); }}>
           <form className="form-card form-card-wide" onSubmit={submitEdit}>
             <button type="button" className="tag-close" onClick={() => setShowEdit(false)} aria-label="Close">✕</button>
@@ -1550,7 +1559,8 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body,
         );
       })()}
 
@@ -1562,7 +1572,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
       />
 
       {/* Delete confirm */}
-      {showDelete && (
+      {showDelete && createPortal(
         <div className="overlay open" onClick={e => { if (e.target === e.currentTarget && !deleteBusy) setShowDelete(false); }}>
           <div className="form-card">
             <button type="button" className="tag-close" onClick={() => setShowDelete(false)} aria-label="Close">✕</button>
@@ -1574,7 +1584,8 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
               <button type="button" className="btn danger" onClick={deleteCase} disabled={deleteBusy}>{deleteBusy ? 'Deleting…' : 'Confirm'}</button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
