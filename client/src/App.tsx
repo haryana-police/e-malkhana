@@ -9,6 +9,7 @@ import { Sidebar } from './components/Sidebar';
 import { Dashboard } from './components/Dashboard';
 import { CaseProperty } from './components/CaseProperty';
 import { Alerts } from './components/Alerts';
+import { MalkhanaLocations } from './components/MalkhanaLocations';
 import { Movements } from './components/Movements';
 import { Templates } from './components/Templates';
 import { Inspection } from './components/Inspection';
@@ -416,6 +417,8 @@ export default function App() {
           onOpenSettingsFull={() => { setSidebarOpen(false); navigate('/settings'); }}
           onOpenSectionsManager={() => { setOpenSettings(false); setOpenSectionsManager(true); setSidebarOpen(false); }}
           onOpenSectionsManagerPage={() => { setSidebarOpen(false); navigate('/settings/sections'); }}
+          onOpenLocationsPage={() => { setSidebarOpen(false); navigate('/locations'); }}
+          onLocationsRoute={location.pathname.startsWith('/locations')}
           onOpenItemTypeManager={() => { setSidebarOpen(false); setOpenItemTypeManager(true); }}
           activeSection={activeSection}
           onSectionFilter={setActiveSection}
@@ -518,7 +521,7 @@ export default function App() {
                   <SettingsModal
                     open
                     asPage
-                    single={!!stateTab}
+                    single={false}
                     initialTab={stateTab}
                     onClose={() => navigate('/')}
                     onUpdated={onAlertsUpdated}
@@ -558,6 +561,13 @@ export default function App() {
               <Inspection
                 user={user}
                 onBack={navWith}
+              />
+            } />
+            <Route path="/locations" element={
+              <MalkhanaLocations
+                cases={data.cases}
+                racks={data.racks}
+                onManageSections={() => setOpenSectionsManager(true)}
               />
             } />
             <Route path="/alerts" element={

@@ -339,6 +339,9 @@ export interface AuditEntry {
   timestamp: string;        // ISO
   userId: string;           // "MM-001" or "system" or "anonymous"
   userName: string;         // "SI Rakesh Sharma"
+  userRank?: string;        // "L/INSP" | "EASI" | "PSI"
+  userRole?: string;        // "MM" | "SHO" | "DEV"
+  userStation?: string;     // "Chandnibagh" | "All Stations"
   action: string;           // "case.create" | "case.status" | "movement.record" | "section.rename" | "alerts.config" | "login" | "file.upload" | "scan.read" | "scan.record"
   target: string;           // e.g. "FIR 214/2026" or "thresholds"
   details: string;          // human-readable description

@@ -54,7 +54,7 @@ function fmtTime(iso: string) {
 }
 
 export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager, onOpenItemTypeManager, initialTab, single, asPage = false }: Props) {
-  const [tab, setTab] = useState<'thresholds' | 'fields' | 'log' | 'backup' | 'movements' | 'movementTypes' | 'submissions' | 'database' | 'live'>('thresholds');
+  const [tab, setTab] = useState<'thresholds' | 'fields' | 'log' | 'backup' | 'movements' | 'movementTypes' | 'submissions' | 'database' | 'live'>('backup');
   const [cfg, setCfg] = useState<AlertConfig | null>(null);
   const [backup, setBackup] = useState<any>(null);
   const [backupLog, setBackupLog] = useState<any[]>([]);
@@ -75,7 +75,10 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
       api.alertConfig().then(setCfg).catch(e => setMsg({ kind: 'error', text: (e as Error).message }));
       // load log when tab opened
       api.audit({ limit: 200 }).then(setLog).catch(e => setLogError((e as Error).message));
-      // load backup status / log when backup tab opened
+      // load backup status / log when settings opens or backup tab selected
+      if (!backup) {
+        api.backupStatus().then(setBackup).catch(() => {});
+      }
       if (tab === 'backup') {
         api.backupStatus().then(setBackup).catch(e => setBackupMsg({ kind: 'error', text: (e as Error).message }));
         api.backupLog(20).then(setBackupLog).catch(() => {});
@@ -179,6 +182,9 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
     const f = logFilter.toLowerCase();
     return e.userId.toLowerCase().includes(f)
         || e.userName.toLowerCase().includes(f)
+        || (e.userRank || '').toLowerCase().includes(f)
+        || (e.userRole || '').toLowerCase().includes(f)
+        || (e.userStation || '').toLowerCase().includes(f)
         || e.action.toLowerCase().includes(f)
         || e.target.toLowerCase().includes(f)
         || e.details.toLowerCase().includes(f);
@@ -188,70 +194,131 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
   const userSummary: Record<string, number> = {};
   for (const e of visibleLog) userSummary[e.userId] = (userSummary[e.userId] || 0) + 1;
 
+  const isMoreTab = tab === 'thresholds' || tab === 'movements' || tab === 'submissions' || tab === 'database' || tab === 'live';
+
   const content = (
     <>
       {showTabs ? (
         <>
-          <h3>System Setting</h3>
-          <div className="sub">
+          <h3 className="ss-page-title">System Settings</h3>
+          <div className="sub ss-page-sub">
             Configure thresholds, per-item-type registration fields, backups, and review
             who made what changes — <b>every action is logged with the MM Login ID</b>.
           </div>
 
-          <div className="audit-tabs">
+          {/* 5 main tabs + 6th More tab on one single line */}
+          <div className="ss-tile-strip" role="tablist" aria-label="System settings pages">
             <button
-              className={`audit-tab${tab === 'fields' ? ' active' : ''}`}
-              onClick={() => setTab('fields')}
-            >Item Type Fields</button>
-            {onOpenItemTypeManager && (
-              <button
-                className="audit-tab"
-                type="button"
-                onClick={() => { onOpenItemTypeManager(); }}
-                style={{ marginLeft: 0 }}
-              >Item Types</button>
-            )}
-            <button
-              className={`audit-tab${tab === 'backup' ? ' active' : ''}`}
+              type="button"
+              role="tab"
+              aria-selected={tab === 'backup'}
+              className={`ss-tile${tab === 'backup' ? ' active' : ''}`}
               onClick={() => setTab('backup')}
-            >Backup &amp; Restore</button>
+            >
+              <div className="ss-tile-name">Backup &amp; Restore</div>
+              <div className="ss-tile-meta">
+                {backup?.last?.status
+                  ? `Last: ${backup.last.status}`
+                  : 'Drive backups'}
+              </div>
+            </button>
+
             <button
-              className={`audit-tab${tab === 'log' ? ' active' : ''}`}
+              type="button"
+              role="tab"
+              aria-selected={tab === 'log'}
+              className={`ss-tile${tab === 'log' ? ' active' : ''}`}
               onClick={() => setTab('log')}
-            >Activity log <span className="audit-tab-count">{visibleLog.length}</span></button>
+            >
+              <div className="ss-tile-name">Activity log</div>
+              <div className="ss-tile-meta">{visibleLog.length} entries</div>
+            </button>
+
             <button
-              className={`audit-tab${tab === 'movements' ? ' active' : ''}`}
-              onClick={() => setTab('movements')}
-            >Movement Logs</button>
+              type="button"
+              role="tab"
+              aria-selected={tab === 'fields'}
+              className={`ss-tile${tab === 'fields' ? ' active' : ''}`}
+              onClick={() => setTab('fields')}
+            >
+              <div className="ss-tile-name">Item Type Fields</div>
+              <div className="ss-tile-meta">Registration fields</div>
+            </button>
+
             <button
-              className={`audit-tab${tab === 'movementTypes' ? ' active' : ''}`}
+              type="button"
+              role="tab"
+              aria-selected={tab === 'movementTypes'}
+              className={`ss-tile${tab === 'movementTypes' ? ' active' : ''}`}
               onClick={() => setTab('movementTypes')}
               title="Configure the Move-to-status vocabulary"
-            >Movement Types</button>
-            <button
-              className={`audit-tab${tab === 'submissions' ? ' active' : ''}`}
-              onClick={() => setTab('submissions')}
-              title="Lock / finalize the daily Malkhana register"
-            >Daily Submission</button>
-            <button
-              className={`audit-tab${tab === 'database' ? ' active' : ''}`}
-              onClick={() => setTab('database')}
-              title="Database cleanup & data integrity (dev)"
-            >Database</button>
-            <button
-              className={`audit-tab${tab === 'live' ? ' active' : ''}`}
-              onClick={() => setTab('live')}
-              title="Developer live data modification (bypass locks)"
-            >Live Data</button>
+            >
+              <div className="ss-tile-name">Movement Types</div>
+              <div className="ss-tile-meta">Status vocabulary</div>
+            </button>
+
             {onOpenSectionsManager && (
               <button
-                className="audit-tab"
                 type="button"
+                className="ss-tile"
                 onClick={() => { onOpenSectionsManager(); }}
-                style={{ marginLeft: 'auto' }}
-              >Edit Malkhana Sections</button>
+              >
+                <div className="ss-tile-name">Malkhana Sections</div>
+                <div className="ss-tile-meta">Racks &amp; storage</div>
+              </button>
             )}
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isMoreTab}
+              className={`ss-tile ss-tile-more${isMoreTab ? ' active' : ''}`}
+              onClick={() => { if (!isMoreTab) setTab('thresholds'); }}
+            >
+              <div className="ss-tile-name">More</div>
+              <div className="ss-tile-meta">6 extra tools</div>
+            </button>
           </div>
+
+          {isMoreTab && (
+            <div className="ss-more-chips" role="tablist" aria-label="More system tools">
+              <button
+                className={`ss-more-chip${tab === 'thresholds' ? ' active' : ''}`}
+                type="button"
+                onClick={() => setTab('thresholds')}
+              >Alert Thresholds</button>
+              {onOpenItemTypeManager && (
+                <button
+                  className="ss-more-chip"
+                  type="button"
+                  onClick={() => { onOpenItemTypeManager(); }}
+                >Item Types</button>
+              )}
+              <button
+                className={`ss-more-chip${tab === 'movements' ? ' active' : ''}`}
+                type="button"
+                onClick={() => setTab('movements')}
+              >Movement Logs</button>
+              <button
+                className={`ss-more-chip${tab === 'submissions' ? ' active' : ''}`}
+                type="button"
+                onClick={() => setTab('submissions')}
+                title="Lock / finalize the daily Malkhana register"
+              >Daily Submission</button>
+              <button
+                className={`ss-more-chip${tab === 'database' ? ' active' : ''}`}
+                type="button"
+                onClick={() => setTab('database')}
+                title="Database cleanup & data integrity (dev)"
+              >Database</button>
+              <button
+                className={`ss-more-chip${tab === 'live' ? ' active' : ''}`}
+                type="button"
+                onClick={() => setTab('live')}
+                title="Developer live data modification (bypass locks)"
+              >Live Data</button>
+            </div>
+          )}
         </>
       ) : (
         <div className="settings-focus-head">
@@ -406,7 +473,7 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
             <div className="ss5-toolbar-left">
               <input
                 className="ss5-filter-input"
-                placeholder="Filter by MM id, name, action, target, details…"
+                placeholder="Filter by ID, name, rank, role, station, action, target…"
                 value={logFilter}
                 onChange={e => setLogFilter(e.target.value)}
               />
@@ -419,33 +486,10 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
             </div>
           </div>
 
-          {Object.keys(userSummary).length > 0 && (
-            <div className="ss5-chip-row">
-              <button
-                type="button"
-                className={`ss5-chip${!logFilter ? ' active' : ''}`}
-                onClick={() => setLogFilter('')}
-              >
-                All <span className="ss5-chip-n">{visibleLog.length}</span>
-              </button>
-              {Object.entries(userSummary).map(([uid, n]) => (
-                <button
-                  key={uid}
-                  type="button"
-                  className={`ss5-chip${logFilter.toUpperCase() === uid.toUpperCase() ? ' active' : ''}`}
-                  onClick={() => setLogFilter(logFilter.toUpperCase() === uid.toUpperCase() ? '' : uid)}
-                >
-                  <span className="mono">{uid}</span>
-                  <span className="ss5-chip-n">{n}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
           {logError && <div className="form-msg show error">{logError}</div>}
 
           <div className="ss5-card">
-            <div className="ss5-table-wrap" style={{ maxHeight: 460, overflowY: 'auto' }}>
+            <div style={{ maxHeight: 520, overflowY: 'auto', overflowX: 'hidden' }}>
               {log === null ? (
                 <div className="ss5-empty">Loading…</div>
               ) : filteredLog.length === 0 ? (
@@ -455,13 +499,22 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
                     : 'No entries match the current filter.'}
                 </div>
               ) : (
-                <table className="ss5-tbl">
+                <table className="ss5-audit-tbl">
+                  <colgroup>
+                    <col style={{ width: '11%' }} />
+                    <col style={{ width: '14%' }} />
+                    <col style={{ width: '22%' }} />
+                    <col style={{ width: '22%' }} />
+                    <col style={{ width: '18%' }} />
+                    <col style={{ width: '13%' }} />
+                  </colgroup>
                   <thead>
                     <tr>
                       <th>Action</th>
                       <th>Target</th>
                       <th>Details</th>
-                      <th>Officer (ID)</th>
+                      <th>Officer</th>
+                      <th>Role &amp; Station</th>
                       <th>Time</th>
                     </tr>
                   </thead>
@@ -469,16 +522,34 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
                     {filteredLog.map(e => {
                       const meta = ACTION_LABELS[e.action] || { label: e.action.toUpperCase(), tone: 'info' };
                       const pillTone = meta.tone === 'critical' ? 'bad' : meta.tone;
+                      const roleUp = (e.userRole || '').toUpperCase();
+                      const roleCls = roleUp === 'MM' ? 'mm' : roleUp === 'SHO' ? 'sho' : roleUp === 'DEV' ? 'dev' : 'other';
+                      const d = new Date(e.timestamp);
+                      const datePart = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+                      const timePart = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
                       return (
                         <tr key={e.id}>
-                          <td className="nowrap"><span className={`ss5-pill ${pillTone}`}>{meta.label}</span></td>
-                          <td className="mono nowrap" style={{ fontWeight: 600, color: 'var(--ink-navy)' }}>{e.target || '—'}</td>
-                          <td style={{ maxWidth: 320 }}>{e.details}</td>
-                          <td className="nowrap">
-                            <b>{e.userName || '—'}</b>{' '}
-                            <span className="mono" style={{ color: 'var(--slate-soft)' }}>{e.userId}</span>
+                          <td><span className={`ss5-pill ${pillTone}`}>{meta.label}</span></td>
+                          <td className="mono" style={{ fontWeight: 600, color: 'var(--ink-navy)' }}>{e.target || '—'}</td>
+                          <td>{e.details}</td>
+                          <td>
+                            <div style={{ fontWeight: 600, color: 'var(--ink-navy)' }}>
+                              {e.userRank && <span className="ss5-rank-tag">{e.userRank}</span>}
+                              {e.userName || '—'}
+                            </div>
+                            <span className="ss5-officer-id">{e.userId}</span>
                           </td>
-                          <td className="mono nowrap" style={{ color: 'var(--slate-soft)' }}>{fmtTime(e.timestamp)}</td>
+                          <td>
+                            <div className="ss5-role-line">
+                              {roleUp && <span className={`ss5-role-pill ${roleCls}`}>{roleUp}</span>}
+                              <span className="ss5-station">{e.userStation || (roleUp ? '' : '—')}</span>
+                            </div>
+                          </td>
+                          <td className="mono" style={{ color: 'var(--slate-soft)' }}>
+                            {datePart}
+                            <br />
+                            {timePart}
+                          </td>
                         </tr>
                       );
                     })}
@@ -517,7 +588,6 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
     return (
       <div className="ss-page-wrap">
         <div className="ss-page-card">
-          <button className="ss-page-back" onClick={onClose} aria-label="Back">← Back</button>
           {content}
         </div>
       </div>
@@ -544,210 +614,342 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
 // The Node script is also spawned by POST /api/backups/run when the
 // admin clicks "Run backup now".
 // =============================================================
-function BackupTabContent({ backup, backupLog, busy, msg, onRun }: {
+function BackupTabContent(_props: {
   backup: any;
   backupLog: any[];
   busy: boolean;
   msg: { kind: 'ok' | 'error'; text: string } | null;
   onRun: () => void;
 }) {
-  // --- Restore-from-Archive: list / download / delete / restore Drive backups ---
-  const [archives, setArchives] = useState<any[]>([]);
-  const [archLoading, setArchLoading] = useState(false);
-  const [archMsg, setArchMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
-  const [restoreSupported, setRestoreSupported] = useState(false);
+  const [schedTime, setSchedTime] = useState('02:00');
+  const [schedEnabled, setSchedEnabled] = useState(true);
+  const [schedTimezone, setSchedTimezone] = useState('Asia/Kolkata');
+  const [driveFolderUrl, setDriveFolderUrl] = useState('https://drive.google.com/drive/folders/1gcQEnhcF9cXCYnURwYDnJt6mTzt2Ur2b');
+  const [schedBusy, setSchedBusy] = useState(false);
+
+  const [backups, setBackups] = useState<{ filename: string; size: number; createdAt: string }[]>([]);
+  const [listLoading, setListLoading] = useState(false);
+  const [backupRunning, setBackupRunning] = useState(false);
   const [busyFile, setBusyFile] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
 
-  async function loadArchives() {
-    setArchLoading(true); setArchMsg(null);
-    try {
-      const r = await api.backupList();
-      if (!r.ok) { setArchMsg({ kind: 'error', text: r.error || 'Could not list archives.' }); setArchives([]); }
-      else { setArchives(r.files || []); setRestoreSupported(!!r.restoreSupported); }
-    } catch (e) { setArchMsg({ kind: 'error', text: (e as Error).message }); }
-    finally { setArchLoading(false); }
-  }
-
-  async function del(name: string) {
-    if (!confirm(`Delete archive "${name}" from Drive? This cannot be undone.`)) return;
-    setBusyFile(name);
-    try {
-      const r = await api.backupDelete(name);
-      if (!r.ok) setArchMsg({ kind: 'error', text: r.error || 'Delete failed.' });
-      else { setArchMsg({ kind: 'ok', text: `Deleted ${name}.` }); loadArchives(); }
-    } catch (e) { setArchMsg({ kind: 'error', text: (e as Error).message }); }
-    finally { setBusyFile(null); }
-  }
-
-  async function restore(name: string) {
-    if (!confirm(`Load "${name}" into a STAGING schema for inspection?\n\nThis does NOT overwrite live data. You can promote from the operator laptop after verifying.`)) return;
-    setBusyFile(name); setArchMsg(null);
-    try {
-      const r = await api.backupRestore(name);
-      if (!r.ok) setArchMsg({ kind: 'error', text: r.error || 'Restore failed.' });
-      else setArchMsg({ kind: 'ok', text: `${r.note || 'Loaded into staging.'} ${r.counts ? '\nTables: ' + r.counts : ''}` });
-    } catch (e) { setArchMsg({ kind: 'error', text: (e as Error).message }); }
-    finally { setBusyFile(null); }
-  }
-
-  const last = backup?.last;
-  const lastClass = !last ? ''
-    : last.status === 'success' ? 'backup-status-ok'
-    : last.status === 'failed'  ? 'backup-status-fail'
-    : 'backup-status-run';
-  const fmtTime = (iso: string) => iso
+  const fmtTime = (iso?: string) => iso
     ? new Date(iso).toLocaleString('en-IN', {
         day: '2-digit', month: 'short', year: 'numeric',
         hour: '2-digit', minute: '2-digit', hour12: true,
       })
     : '—';
-  const folderUrl: string = backup?.folderUrl || 'https://drive.google.com/drive/folders/1gcQEnhcF9cXCYnURwYDnJt6mTzt2Ur2b';
-    const folderId = folderUrl.split('/folders/')[1] || '';
-    const retentionDays = backup?.retentionDays ?? 10;
-    const schedule = backup?.schedule || '14:10 daily';
-    const lastTone = !last ? '' : last.status === 'success' ? 'ok' : last.status === 'failed' ? 'fail' : 'run';
-    void lastClass;
-    return (
-      <div>
-        <div className="ss5-toolbar">
-          <div className="ss5-sub" style={{ margin: 0, flex: '1 1 280px' }}>
-            Daily gzipped PostgreSQL dump uploaded to Google Drive · files older than <b>{retentionDays} days</b> auto-pruned.
+
+  const fmtSize = (bytes: number) => {
+    if (!Number.isFinite(bytes)) return '—';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
+
+  async function loadSchedule() {
+    try {
+      const s = await api.systemBackupTimeGet();
+      setSchedTime(s.value || '02:00');
+      setSchedEnabled(!!s.enabled);
+      if (s.timezone) setSchedTimezone(s.timezone);
+      if (s.driveFolderUrl) setDriveFolderUrl(s.driveFolderUrl);
+    } catch (e) {
+      setToast({ kind: 'error', text: (e as Error).message });
+    }
+  }
+
+  async function loadBackups() {
+    setListLoading(true);
+    try {
+      const r = await api.systemBackupsList();
+      setBackups(r.backups || []);
+    } catch (e) {
+      setToast({ kind: 'error', text: (e as Error).message });
+      setBackups([]);
+    } finally {
+      setListLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadSchedule();
+    loadBackups();
+  }, []);
+
+  async function saveSchedule() {
+    if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(schedTime)) {
+      setToast({ kind: 'error', text: 'Enter a valid 24-hour time (HH:MM).' });
+      return;
+    }
+    setSchedBusy(true); setToast(null);
+    try {
+      const r = await api.systemBackupTimeSet(schedTime);
+      setSchedTime(r.value);
+      setSchedEnabled(!!r.enabled);
+      setToast({ kind: 'ok', text: `Schedule saved: ${r.value} (${r.timezone || schedTimezone}) daily.` });
+    } catch (e) {
+      setToast({ kind: 'error', text: (e as Error).message });
+    } finally {
+      setSchedBusy(false);
+    }
+  }
+
+  async function toggleSchedule() {
+    const next = !schedEnabled;
+    setSchedBusy(true); setToast(null);
+    try {
+      const r = await api.systemBackupToggle(next);
+      setSchedEnabled(!!r.enabled);
+      setToast({
+        kind: 'ok',
+        text: r.enabled
+          ? `Automated backup ACTIVE (${r.value} ${r.timezone || schedTimezone}).`
+          : 'Automated backup PAUSED.',
+      });
+    } catch (e) {
+      setToast({ kind: 'error', text: (e as Error).message });
+    } finally {
+      setSchedBusy(false);
+    }
+  }
+
+  async function createBackupNow() {
+    setBackupRunning(true); setToast(null);
+    try {
+      const r = await api.systemBackupRun();
+      if (!r.success) {
+        setToast({ kind: 'error', text: r.error || 'Backup failed.' });
+      } else {
+        setToast({
+          kind: 'ok',
+          text: `Backup created: ${r.filename} (${fmtSize(r.size || 0)}, ${r.tables ?? 0} tables, ${r.rows ?? 0} rows).`,
+        });
+        await loadBackups();
+      }
+    } catch (e) {
+      setToast({ kind: 'error', text: (e as Error).message });
+    } finally {
+      setBackupRunning(false);
+    }
+  }
+
+  async function handleDownload(filename: string) {
+    setBusyFile(filename); setToast(null);
+    try {
+      await api.systemBackupDownload(filename);
+    } catch (e) {
+      setToast({ kind: 'error', text: (e as Error).message });
+    } finally {
+      setBusyFile(null);
+    }
+  }
+
+  async function handleRestore(filename: string) {
+    if (!confirm(`Restore database from "${filename}"?\n\nThis will replay the SQL dump into PostgreSQL using ON CONFLICT DO NOTHING and reset sequences.`)) return;
+    setBusyFile(filename); setToast(null);
+    try {
+      const r = await api.systemBackupRestore(filename);
+      if (!r.success) setToast({ kind: 'error', text: r.error || 'Restore failed.' });
+      else setToast({ kind: 'ok', text: `Database restored from ${filename}.` });
+    } catch (e) {
+      setToast({ kind: 'error', text: (e as Error).message });
+    } finally {
+      setBusyFile(null);
+    }
+  }
+
+  async function handleDelete(filename: string) {
+    if (!confirm(`Delete backup "${filename}" permanently? This cannot be undone.`)) return;
+    setBusyFile(filename); setToast(null);
+    try {
+      await api.systemBackupDelete(filename);
+      setToast({ kind: 'ok', text: `Deleted backup: ${filename}` });
+      await loadBackups();
+    } catch (e) {
+      setToast({ kind: 'error', text: (e as Error).message });
+    } finally {
+      setBusyFile(null);
+    }
+  }
+
+  const latest = backups[0] || null;
+
+  return (
+    <div>
+      <div className="ss5-toolbar">
+        <div className="ss5-sub" style={{ margin: 0, flex: '1 1 280px' }}>
+          Pure Node.js PostgreSQL backup (no <code>pg_dump</code> required) · FK-safe order · keeps latest <b>50</b> backups (30-day rotation).
+        </div>
+        <div className="ss5-toolbar-right">
+          <a
+            className="btn ghost ss5-btn-sm"
+            href={driveFolderUrl}
+            target="_blank"
+            rel="noreferrer"
+            title="Open Google Drive backups folder in a new tab"
+          >
+            📁 Open Drive Folder ↗
+          </a>
+          <button
+            type="button"
+            className="btn ss5-btn-sm"
+            onClick={createBackupNow}
+            disabled={backupRunning}
+          >
+            {backupRunning ? 'Creating…' : '▶ Create Backup Now'}
+          </button>
+        </div>
+      </div>
+
+      {/* Stat Strip */}
+      <div className="ss5-stat-strip">
+        <div className="ss5-stat">
+          <div className="ss5-stat-k">Latest Backup</div>
+          <div className={`ss5-stat-v ${latest ? 'ok' : ''}`}>
+            {latest ? fmtSize(latest.size) : 'None yet'}
           </div>
-          <div className="ss5-toolbar-right">
-            <button className="btn ghost ss5-btn-sm" onClick={loadArchives} disabled={archLoading}>
-              {archLoading ? 'Loading…' : '↻ Refresh archives'}
-            </button>
-            <button className="btn ss5-btn-sm" onClick={onRun} disabled={busy}>
-              {busy ? 'Running…' : '▶ Run backup now'}
-            </button>
+          {latest && (
+            <div style={{ fontSize: 10.5, color: 'var(--slate-soft)', marginTop: 2 }}>
+              {fmtTime(latest.createdAt)}
+            </div>
+          )}
+        </div>
+        <div className="ss5-stat">
+          <div className="ss5-stat-k">Schedule ({schedTimezone})</div>
+          <div className="ss5-stat-v" style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 13 }}>
+            {schedTime} daily
           </div>
         </div>
-
-        <div className="ss5-stat-strip">
-          <div className="ss5-stat">
-            <div className="ss5-stat-k">Last backup</div>
-            <div className={`ss5-stat-v ${lastTone}`}>
-              {last
-                ? `${last.status === 'success' ? 'Success' : last.status === 'failed' ? 'Failed' : 'Running…'}`
-                : 'No backups yet'}
-            </div>
-            {last && (
-              <div style={{ fontSize: 10.5, color: 'var(--slate-soft)', marginTop: 2 }}>
-                {fmtTime(last.timestamp || last.finishedAt)}
-              </div>
-            )}
-          </div>
-          <div className="ss5-stat">
-            <div className="ss5-stat-k">Schedule</div>
-            <div className="ss5-stat-v" style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 12.5 }}>{schedule}</div>
-          </div>
-          <div className="ss5-stat">
-            <div className="ss5-stat-k">Total runs</div>
-            <div className="ss5-stat-v" style={{ fontFamily: 'IBM Plex Mono, monospace' }}>{backup?.totalRuns ?? 0}</div>
-          </div>
-          <div className="ss5-stat">
-            <div className="ss5-stat-k">Drive folder</div>
-            <div className="ss5-stat-v" style={{ fontSize: 12 }}>
-              <a href={folderUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--ink-navy)' }}>
-                {folderId ? `${folderId.slice(0, 12)}…` : 'e-Malkhana Backups'} ↗
-              </a>
-            </div>
+        <div className="ss5-stat">
+          <div className="ss5-stat-k">Automation</div>
+          <div className={`ss5-stat-v ${schedEnabled ? 'ok' : 'fail'}`}>
+            {schedEnabled ? 'Active' : 'Paused'}
           </div>
         </div>
-
-        {last?.error && <div className="form-msg show error" style={{ marginBottom: 8 }}>{last.error}</div>}
-        {msg && <div className={`form-msg show ${msg.kind}`} style={{ marginBottom: 8 }}>{msg.text}</div>}
-        {archMsg && <div className={`form-msg show ${archMsg.kind}`} style={{ marginBottom: 8 }}>{archMsg.text}</div>}
-
-        <div className="ss5-grid-2">
-          <div className="ss5-card">
-            <div className="ss5-card-head">
-              <h4>Recent runs <span className="ss5-pill neutral">{backupLog.length}</span></h4>
-            </div>
-            <div className="ss5-table-wrap">
-              {backupLog.length === 0 ? (
-                <div className="ss5-empty">No backup attempts recorded yet.</div>
-              ) : (
-                <table className="ss5-tbl">
-                  <thead>
-                    <tr>
-                      <th>Time</th>
-                      <th>Status</th>
-                      <th>Size</th>
-                      <th>Dur</th>
-                      <th>File</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {backupLog.map((e: any) => (
-                      <tr key={e.id}>
-                        <td className="mono nowrap">{fmtTime(e.timestamp || e.finishedAt)}</td>
-                        <td className="nowrap">
-                          <span className={`ss5-pill ${
-                            e.status === 'success' ? 'good' :
-                            e.status === 'failed'  ? 'bad'  : 'warn'
-                          }`}>{e.status}</span>
-                        </td>
-                        <td className="mono nowrap">{e.sizeBytes ? `${(e.sizeBytes / 1024).toFixed(1)} KB` : '—'}</td>
-                        <td className="mono nowrap">{e.durationMs ? `${(e.durationMs / 1000).toFixed(1)}s` : '—'}</td>
-                        <td className="mono" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {e.fileName
-                            ? <a href={e.fileUrl || `${folderUrl}/${e.fileName}`} target="_blank" rel="noreferrer" style={{ color: 'var(--ink-navy)' }}>{e.fileName}</a>
-                            : e.error ? <span style={{ color: 'var(--seal-red)' }}>{e.error}</span> : '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </div>
-
-          <div className="ss5-card">
-            <div className="ss5-card-head">
-              <h4>Restore from Archive <span className="ss5-pill neutral">{archives.length}</span></h4>
-            </div>
-            <div className="ss5-table-wrap">
-              {archives.length === 0 ? (
-                <div className="ss5-empty">No archives loaded. Click <b>↻ Refresh archives</b> to query Google Drive.</div>
-              ) : (
-                <table className="ss5-tbl">
-                  <thead>
-                    <tr>
-                      <th>Archive</th>
-                      <th>Size</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {archives.map((f: any) => (
-                      <tr key={f.name}>
-                        <td className="mono" title={f.modTime} style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {f.name}
-                        </td>
-                        <td className="mono nowrap">{f.sizeBytes ? `${(f.sizeBytes / 1024).toFixed(1)} KB` : '—'}</td>
-                        <td className="nowrap">
-                          <span className="actions">
-                            <a className="btn ghost ss5-btn-sm" href={api.backupDownloadUrl(f.name)} title="Download .sql.gz">↓</a>
-                            <button className="btn ghost ss5-btn-sm"
-                              disabled={busyFile === f.name || !restoreSupported}
-                              title={restoreSupported ? 'Load into staging schema' : 'Restore only available on operator laptop'}
-                              onClick={() => restore(f.name)}>↺</button>
-                            <button className="btn ghost ss5-btn-sm danger"
-                              disabled={busyFile === f.name}
-                              onClick={() => del(f.name)}>Del</button>
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
+        <div className="ss5-stat">
+          <div className="ss5-stat-k">Saved Backups</div>
+          <div className="ss5-stat-v" style={{ fontFamily: 'IBM Plex Mono, monospace' }}>
+            {backups.length}
           </div>
         </div>
       </div>
-    );
+
+      {/* Schedule Controls */}
+      <div className="ss5-card" style={{ marginBottom: 12 }}>
+        <div className="ss5-card-head">
+          <h4>Automated Backup Schedule</h4>
+          <span className={`ss5-pill ${schedEnabled ? 'good' : 'warn'}`}>
+            {schedEnabled ? '● Active' : '❚❚ Paused'}
+          </span>
+        </div>
+        <div style={{ padding: '10px 12px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-navy)' }}>Daily Time (24h):</label>
+            <input
+              type="time"
+              value={schedTime}
+              onChange={e => setSchedTime(e.target.value)}
+              disabled={schedBusy}
+              style={{
+                border: '1px solid var(--line)',
+                borderRadius: 6,
+                padding: '5px 9px',
+                fontFamily: 'IBM Plex Mono, monospace',
+                fontSize: 12.5,
+                background: '#fff',
+                color: 'var(--ink-navy)',
+              }}
+            />
+            <button type="button" className="btn ss5-btn-sm" onClick={saveSchedule} disabled={schedBusy}>
+              {schedBusy ? 'Saving…' : 'Save Schedule'}
+            </button>
+          </div>
+          <button
+            type="button"
+            className={`btn ghost ss5-btn-sm${schedEnabled ? ' danger' : ''}`}
+            onClick={toggleSchedule}
+            disabled={schedBusy}
+          >
+            {schedEnabled ? 'Pause Schedule' : 'Enable Schedule'}
+          </button>
+        </div>
+      </div>
+
+      {toast && (
+        <div className={`form-msg show ${toast.kind === 'error' ? 'error' : 'ok'}`} style={{ marginBottom: 10 }}>
+          {toast.text}
+        </div>
+      )}
+
+      {/* Backups List Table */}
+      <div className="ss5-card">
+        <div className="ss5-card-head">
+          <h4>Backups List <span className="ss5-pill neutral">{backups.length}</span></h4>
+          <button type="button" className="btn ghost ss5-btn-sm" onClick={loadBackups} disabled={listLoading}>
+            {listLoading ? 'Loading…' : '↻ Refresh'}
+          </button>
+        </div>
+        <div className="ss5-table-wrap">
+          {listLoading && backups.length === 0 ? (
+            <div className="ss5-empty">Loading backups…</div>
+          ) : backups.length === 0 ? (
+            <div className="ss5-empty">
+              No backups found yet. Click <b>▶ Create Backup Now</b> to generate your first `.sql.gz` backup.
+            </div>
+          ) : (
+            <table className="ss5-tbl">
+              <thead>
+                <tr>
+                  <th>Filename</th>
+                  <th>Created Date / Time</th>
+                  <th>File Size</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {backups.map(b => (
+                  <tr key={b.filename}>
+                    <td className="mono" style={{ fontWeight: 600, color: 'var(--ink-navy)' }}>{b.filename}</td>
+                    <td className="mono nowrap" style={{ color: 'var(--slate-soft)' }}>{fmtTime(b.createdAt)}</td>
+                    <td className="mono nowrap">{fmtSize(b.size)}</td>
+                    <td className="nowrap">
+                      <span className="actions">
+                        <button
+                          type="button"
+                          className="btn ghost ss5-btn-sm"
+                          disabled={busyFile === b.filename}
+                          onClick={() => handleDownload(b.filename)}
+                        >
+                          ↓ Download
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost ss5-btn-sm"
+                          disabled={busyFile === b.filename}
+                          onClick={() => handleRestore(b.filename)}
+                        >
+                          ↺ Restore
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost ss5-btn-sm danger"
+                          disabled={busyFile === b.filename}
+                          onClick={() => handleDelete(b.filename)}
+                        >
+                          Delete
+                        </button>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 // =============================================================
 // Live Data tab — developer power: search + modify case-property rows

@@ -319,6 +319,12 @@ CREATE TABLE IF NOT EXISTS kv (
   value JSONB NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS system_settings (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS users (
   id          TEXT PRIMARY KEY,
   initials    TEXT NOT NULL,

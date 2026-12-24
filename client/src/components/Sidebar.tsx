@@ -19,7 +19,9 @@ interface Props {
     onCloseMobile?: () => void;
     onSettingsRoute?: boolean;
     onOpenSectionsManagerPage?: () => void;
-  }
+  onOpenLocationsPage?: () => void;
+  onLocationsRoute?: boolean;
+}
 
 const navItems: { view: ViewName; label: string; icon: string; desc: string }[] = [
   { view: 'dashboard',     label: 'Case Property',        icon: '📦', desc: 'Registered FIR / DD property & evidence' },
@@ -34,7 +36,7 @@ const navIcons: Record<string, string> = {
   alerts:    '🔔',
 };
 
-export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, onOpenSettingsFull, onOpenSectionsManager, onOpenSectionsManagerPage, onOpenItemTypeManager, activeSection, onSectionFilter, user, onLogout, mobileOpen, onCloseMobile, onSettingsRoute }: Props) {
+export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, onOpenSettingsFull, onOpenSectionsManager, onOpenSectionsManagerPage, onOpenLocationsPage, onLocationsRoute, onOpenItemTypeManager, activeSection, onSectionFilter, user, onLogout, mobileOpen, onCloseMobile, onSettingsRoute }: Props) {
   // Collapsible accordions — both default to collapsed (hidden) until clicked.
   const [locOpen, setLocOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -155,17 +157,17 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
         <div className="rail-group">
           <button
             type="button"
-            className="rail-btn rail-section"
+            className={`rail-btn rail-section${onLocationsRoute ? ' active' : ''}`}
             title="Malkhana Locations"
-            onClick={() => { setLocOpen(true); setHoverOpen(true); }}
+            onClick={() => { if (onOpenLocationsPage) onOpenLocationsPage(); else { setLocOpen(true); setHoverOpen(true); } collapseAfterNav(); }}
           >
             <span aria-hidden="true">🗄</span>
           </button>
           <button
             type="button"
-            className="rail-btn rail-section"
+            className={`rail-btn rail-section${onSettingsRoute ? ' active' : ''}`}
             title="System Settings"
-            onClick={() => { setSettingsOpen(true); setHoverOpen(true); }}
+            onClick={() => { onOpenSettingsFull(); collapseAfterNav(); }}
           >
             <span aria-hidden="true">⚙</span>
           </button>
@@ -212,115 +214,55 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
           </span>
         </div>
         <div className="nav-list">
-          {navItems.map(item => (
-            <button
-              type="button"
-              key={item.view}
-              className={`nav-item${active === item.view ? ' active' : ''}`}
-              data-view={item.view}
-              onClick={() => { onNav(item.view); onSectionFilter(null); collapseAfterNav(); }}
-            >
-              <span className="nav-active-bar" aria-hidden="true" />
-              <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-              <span className="nav-text">
-                <span className="nav-label">{item.label}</span>
-                <span className="nav-desc">{item.desc}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
+          {navItems.map(item => {
+            const isActive = !onLocationsRoute && !onSettingsRoute && active === item.view;
+            return (
+              <button
+                type="button"
+                key={item.view}
+                className={`nav-item${isActive ? ' active' : ''}`}
+                data-view={item.view}
+                onClick={() => { onNav(item.view); onSectionFilter(null); collapseAfterNav(); }}
+              >
+                <span className="nav-active-bar" aria-hidden="true" />
+                <span className="nav-icon" aria-hidden="true">{item.icon}</span>
+                <span className="nav-text">
+                  <span className="nav-label">{item.label}</span>
+                  <span className="nav-desc">{item.desc}</span>
+                </span>
+              </button>
+            );
+          })}
 
-      <div className="side-divider" aria-hidden="true" />
-
-      <div className="side-accordions">
-        {/* Collapsible: Malkhana Locations */}
-        <div className={`side-acc${locOpen ? ' open' : ''}`}>
           <button
             type="button"
-            className="side-acc-head"
-            aria-expanded={locOpen}
-            onClick={() => setLocOpen(o => !o)}
+            className={`nav-item${onLocationsRoute ? ' active' : ''}`}
+            data-view="locations"
+            aria-current={onLocationsRoute ? 'page' : undefined}
+            onClick={() => { if (onOpenLocationsPage) onOpenLocationsPage(); else setLocOpen(o => !o); collapseAfterNav(); }}
           >
-            <span className="side-acc-left">
-              <span className={`side-acc-chev${locOpen ? ' open' : ''}`} aria-hidden="true">▸</span>
-              <span className="side-acc-title">Malkhana Locations</span>
+            <span className="nav-active-bar" aria-hidden="true" />
+            <span className="nav-icon" aria-hidden="true">🗄</span>
+            <span className="nav-text">
+              <span className="nav-label">Malkhana Locations</span>
+              <span className="nav-desc">Racks, almirahs &amp; yards</span>
             </span>
           </button>
-          <div className={`side-acc-body${locOpen ? ' open' : ''}`}>
-            <div className="side-acc-inner">
-              <div className="rack-list">
-                {racks.map(r => {
-                  const isActive = activeSection === r.letter;
-                  return (
-                    <div
-                      key={r.letter}
-                      className={`rack-row${isActive ? ' active' : ''}`}
-                      style={{ cursor: 'pointer' }}
-                      onClick={() => onRackClick(r.letter)}
-                      title={`Show only Part ${r.letter} cases in Case Property`}
-                    >
-                      <div className="rack-letter">{r.letter}</div>
-                      <span
-                        className="rack-name"
-                        title={`Part ${r.letter} — ${r.name} (rename via Malkhana Locations in System Setting)`}
-                      >{r.name}</span>
-                      <span className="rack-count" title={`Filter to Part ${r.letter}`}>{r.count}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
 
-        {/* Collapsible: System Settings */}
-        <div className={`side-acc${settingsOpen ? ' open' : ''}`}>
           <button
             type="button"
-            className="side-acc-head"
-            aria-expanded={settingsOpen}
-            onClick={() => setSettingsOpen(o => !o)}
+            className={`nav-item${onSettingsRoute ? ' active' : ''}`}
+            data-view="settings"
+            aria-current={onSettingsRoute ? 'page' : undefined}
+            onClick={() => { onOpenSettingsFull(); collapseAfterNav(); }}
           >
-            <span className="side-acc-left">
-              <span className={`side-acc-chev${settingsOpen ? ' open' : ''}`} aria-hidden="true">▸</span>
-              <span className="side-acc-title">System Settings</span>
+            <span className="nav-active-bar" aria-hidden="true" />
+            <span className="nav-icon" aria-hidden="true">⚙</span>
+            <span className="nav-text">
+              <span className="nav-label">System Settings</span>
+              <span className="nav-desc">Backup, log &amp; config</span>
             </span>
           </button>
-          <div className={`side-acc-body${settingsOpen ? ' open' : ''}`}>
-            <div className="side-acc-inner">
-              <div className="system-setting-list">
-                <button
-                  type="button"
-                  className="sys-setting-item"
-                  onClick={() => { onOpenSettings('fields'); collapseAfterNav(); }}
-                >Item Type Fields</button>
-                <button
-                  type="button"
-                  className="sys-setting-item"
-                  onClick={() => { onOpenSettings('backup'); collapseAfterNav(); }}
-                >Backup &amp; Restore</button>
-                <button
-                  type="button"
-                  className="sys-setting-item"
-                  onClick={() => { onOpenSettings('log'); collapseAfterNav(); }}
-                >Activity log
-                  {auditCount != null && <span className="sys-setting-count">{auditCount}</span>}
-                </button>
-                <button
-                  type="button"
-                  className="sys-setting-item"
-                  onClick={() => { onOpenSettings('movementTypes'); collapseAfterNav(); }}
-                  title="Configure the Move-to-status vocabulary"
-                >Movement Types</button>
-                <button
-                  type="button"
-                  className="sys-setting-item"
-                  onClick={() => { (onOpenSectionsManagerPage ? onOpenSectionsManagerPage() : onOpenSectionsManager()); collapseAfterNav(); }}
-                >Malkhana Locations</button>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
 

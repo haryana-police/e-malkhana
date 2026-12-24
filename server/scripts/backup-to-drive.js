@@ -48,6 +48,7 @@ import { gzipSync } from 'node:zlib';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = dirname(__filename);
+const startedAt  = new Date();
 const ROOT       = resolve(__dirname, '..', '..');
 
 function fail(msg) { console.error('✗ ' + msg); appendStatus({ status: 'failed', transport: 'drive', timestamp: new Date().toISOString(), startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), fileName: '', durationMs: Date.now() - startedAt.getTime(), error: msg }); process.exit(1); }
@@ -71,14 +72,16 @@ function locateRclone() {
 
 // --- locate pg_dump (laptop only; not on Vercel) ---
 function locatePgDump() {
+  const localAppData = process.env.LOCALAPPDATA || '';
   const candidates = [
+    localAppData ? join(localAppData, 'e-malkhana-pg', 'pgsql', 'bin', 'pg_dump.exe') : '',
     'C:\\Program Files\\PostgreSQL\\18\\bin\\pg_dump.exe',
     'C:\\Program Files\\PostgreSQL\\17\\bin\\pg_dump.exe',
     'C:\\Program Files\\PostgreSQL\\16\\bin\\pg_dump.exe',
     'C:\\Program Files\\PostgreSQL\\15\\bin\\pg_dump.exe',
     '/usr/bin/pg_dump',
     '/usr/local/bin/pg_dump',
-  ];
+  ].filter(Boolean);
   for (const p of candidates) {
     try { if (existsSync(p)) return p; } catch { /* bad path */ }
   }
@@ -140,7 +143,6 @@ function appendStatus(entry) {
   }
 }
 
-const startedAt = new Date();
 const fileName = `backup-${ts()}.sql.gz`;
 console.log('▶ e-Malkhana → Google Drive backup');
 console.log(`  environment: ${IS_VERCEL ? 'Vercel serverless' : 'local'}`);

@@ -32,6 +32,8 @@ import {
   pool,
 } from './db.js';
 import { ensureUploadsDir, writeUpload, ensureCaseImage, UPLOADS_DIR } from './uploads.js';
+import systemRouter from './routes/system.js';
+import { refreshBackupSchedule } from './services/cronService.js';
 // ---- External registers (both READ-ONLY, enforced by Postgres) -------------
 // cmsLink  : the CMS (smart-CMS) FIR + GD registers — so the MM picks the real
 //            FIR/GD instead of typing a number that links to nothing.
@@ -3057,7 +3059,38 @@ app.get('/api/audit', (req, res) => {
   if (action) entries = entries.filter(e => e.action === action);
   if (target) entries = entries.filter(e => e.target === target);
   entries.reverse();
-  res.json(entries.slice(0, limit));
+
+  // Enrich with rank, role, and station from db.users / HRMS cache
+  const userMap = new Map();
+  for (const u of (db.users || [])) {
+    if (u?.id) userMap.set(String(u.id).toUpperCase(), u);
+  }
+  const cleanRole = (u, uid) => {
+    const id = String(uid || '').toUpperCase();
+    if (id === 'DEV-ADMIN') return 'DEV';
+    const r = String(u?.role || u?.designation || '').toUpperCase();
+    if (r.includes('SHO')) return 'SHO';
+    if (r.includes('MALKHANA') || r === 'MM' || r.includes('MOHARRIR')) return 'MM';
+    if (r.includes('DEV') || r.includes('ADMIN')) return 'DEV';
+    return r ? r.slice(0, 8) : '';
+  };
+  const cleanStation = (u, uid) => {
+    if (String(uid || '').toUpperCase() === 'DEV-ADMIN') return 'All Stations';
+    const raw = String(u?.station || u?.policeStation || '').trim();
+    return raw.replace(/^(PS|Police Station)\s+/i, '').trim();
+  };
+
+  const enriched = entries.slice(0, limit).map(e => {
+    const uid = String(e.userId || '').toUpperCase();
+    const u = userMap.get(uid) || hrmsCachedUser(uid) || null;
+    return {
+      ...e,
+      userRank: String(u?.rank || u?.rawRank || '').trim(),
+      userRole: cleanRole(u, uid),
+      userStation: cleanStation(u, uid),
+    };
+  });
+  res.json(enriched);
 });
 
 // =================== API: alerts ===================
@@ -4564,6 +4597,7 @@ app.post('/api/backups/:name/restore', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+app.use('/api/v1/system', systemRouter);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'not found' }));
 
 // JSON error handler — turns thrown Errors into clean { error, ...payload } responses
@@ -4639,6 +4673,7 @@ if (!IS_VERCEL) {
     catch (e) { console.error('[boot] rebuildSectionCountsIn failed (non-fatal):', e && e.message); }
     scanAlerts();
     setInterval(scanAlerts, 60 * 60 * 1000);
+    refreshBackupSchedule().catch(e => console.error('[boot] refreshBackupSchedule failed (non-fatal):', e && e.message));
 
     app.listen(PORT, () => {
       console.log(`[e-malkhana] http://localhost:${PORT}`);

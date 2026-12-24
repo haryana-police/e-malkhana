@@ -241,8 +241,8 @@ export function SectionsManagerModal({ open, racks, onClose, onSaved, asPage = f
         </div>
       </div>
 
-      <div className="ss5-card">
-        <div className="ss5-table-wrap">
+      <div className="ss5-card" style={{ flexShrink: 0 }}>
+        <div className="ss5-table-wrap" style={{ maxHeight: '48vh', overflowY: 'auto' }}>
           {visible.length === 0 ? (
             <div className="ss5-empty">No sections match this filter.</div>
           ) : (
@@ -374,7 +374,7 @@ export function SectionsManagerModal({ open, racks, onClose, onSaved, asPage = f
 
   return (
     <div className={`overlay open`} onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div className="form-card" style={{ maxWidth: 720, maxHeight: '90vh', overflow: 'auto' }}>
+      <div className="form-card" style={{ maxWidth: 820, width: '95vw', maxHeight: '90vh', overflowY: 'auto' }}>
         <button className="tag-close" onClick={onClose} aria-label="Close">✕</button>
         {content}
       </div>

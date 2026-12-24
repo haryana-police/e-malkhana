@@ -368,6 +368,78 @@ export const api = {
     backupDelete: (name: string) => send<{ ok: boolean; error?: string }>('DELETE', `/backups/${encodeURIComponent(name)}`, {}),
     backupRestore: (name: string) => send<{ ok: boolean; stagingSchema?: string; note?: string; counts?: string; error?: string }>('POST', `/backups/${encodeURIComponent(name)}/restore`, {}),
 
+    // system backup, scheduling, cloud sync & restore (/api/v1/system/*)
+    systemBackupTimeGet: () =>
+      get<{
+        value: string;
+        enabled: boolean;
+        timezone?: string;
+        driveFolderId?: string;
+        driveFolderUrl?: string;
+        driveConfigured?: boolean;
+      }>('/v1/system/settings/backup-time'),
+    systemBackupTimeSet: (value: string) =>
+      send<{ ok: boolean; value: string; enabled: boolean; timezone?: string }>('POST', '/v1/system/settings/backup-time', { value }),
+    systemBackupToggle: (enabled: boolean) =>
+      send<{ ok: boolean; value: string; enabled: boolean; timezone?: string }>('POST', '/v1/system/settings/backup-toggle', { enabled }),
+    systemBackupRun: () =>
+      send<{
+        success: boolean;
+        filename?: string | null;
+        size?: number;
+        tables?: number;
+        rows?: number;
+        cloudSync?: { synced?: boolean; skipped?: boolean; provider?: string; reason?: string; error?: string; fileId?: string } | null;
+        pruned?: string[];
+        error?: string | null;
+      }>('POST', '/v1/system/backup', {}),
+    systemBackupsList: () =>
+      get<{ backups: { filename: string; size: number; createdAt: string }[]; backupDir?: string }>('/v1/system/backups-list'),
+    systemBackupDownload: async (filename: string) => {
+      const res = await fetch(`${base}/v1/system/backups/download/${encodeURIComponent(filename)}`, {
+        headers: { 'x-mm-id': currentMmId },
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `Download failed (HTTP ${res.status})`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    },
+    systemBackupDelete: (filename: string) =>
+      send<{ ok: boolean; deleted?: string; error?: string }>('DELETE', `/v1/system/backups/${encodeURIComponent(filename)}`, {}),
+    systemBackupRestore: (filename: string) =>
+      send<{ success: boolean; filename?: string; error?: string | null }>('POST', '/v1/system/restore', { filename }),
+    systemBackupGdriveLatest: async () => {
+      const res = await fetch(`${base}/v1/system/backups/gdrive/latest`, {
+        headers: { 'x-mm-id': currentMmId },
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `Google Drive download failed (HTTP ${res.status})`);
+      }
+      const cd = res.headers.get('content-disposition') || '';
+      const m = /filename="?([^"]+)"?/i.exec(cd);
+      const filename = m ? m[1] : 'latest-backup.sql.gz';
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      return { filename };
+    },
+
     // daily submissions (lock / finalize)
     submissionsList: (limit = 60) => get<{ ok: boolean; submissions: { id: number; date: string; status: string; lockedBy?: string; finalizedBy?: string; finalizedAt?: string; note: string }[] }>(`/submissions?limit=${limit}`),
     submissionSet:  (date: string, action: 'lock' | 'finalize' | 'reopen', opts?: { note?: string; force?: boolean }) =>
