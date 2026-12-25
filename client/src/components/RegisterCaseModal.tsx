@@ -78,10 +78,20 @@ function newLocalId() { return `li_${Date.now()}_${_localSeq++}`; }
 // Demo MM name used as the investigating officer fallback (UI field removed
 // per request — IO is captured from the signed-in MM automatically).
 function defaultIo(user?: User | null) {
-  return user?.name || user?.rank || 'SI (on duty)';
+  const rank = String(user?.rank || '').trim();
+  const name = String(user?.name || '').trim();
+  if (!rank && !name) return 'SI (on duty)';
+  if (!rank) return name;
+  if (!name) return rank;
+  if (name.toLowerCase().startsWith(rank.toLowerCase())) return name;
+  return `${rank} ${name}`;
 }
 
 export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPage = false }: Props) {
+  const isOtherMalkhanaSection = (letter: string) => {
+    const r = racks.find(x => x.letter === letter);
+    return !!r && /other\s+malkhana|another\s+ps/i.test(r.name || '');
+  };
   const today = new Date().toISOString().slice(0, 10);
   const station = user?.station || '';
 
@@ -143,7 +153,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
   const legalBoxRef = useRef<HTMLLabelElement>(null);
 
   // ---------- common block (once) ----------
-  const [receivedBy, setReceivedBy] = useState('');
+  const [receivedBy, setReceivedBy] = useState(() => defaultIo(user));
   // Seizing Officer is a common receipt value (same for all items), so it
   // lives at the form level — NOT on items[0], which is empty at step 1.
   const [seizingOfficer, setSeizingOfficer] = useState('');
@@ -197,7 +207,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
     setFirHits([]); setFirOpen(false); setFirActive(-1); setPreviewRecord(null);
     setGdHits([]); setGdOpen(false);
     setLegalAct(''); setLegalQuery(''); setLegalSections([]);
-    setReceivedBy('');
+    setReceivedBy(defaultIo(user));
     setSeizingOfficer('');
     setItems([]); setMsg(null); setErrors([]); setItemsCollapsed(false);
   }
@@ -334,7 +344,6 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
      }
      setFirTime(g.firTime || '');
      if (!receivedBy.trim()) setReceivedBy(defaultIo(user));
-     if (!seizingOfficer.trim()) setSeizingOfficer(defaultIo(user));
      setMsg({
        kind: 'ok',
        text: `GD ${g.firNo} selected — linked ${g.linkedFirNo} auto-filled with Date, Time${parsedGdSections.length ? ` & ${parsedGdSections.length} locked section(s)` : ''}.`,
@@ -379,7 +388,6 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
      const parsed = parseCmsLegalSections(fir);
      if (parsed.length) setLegalSections(parsed);
      if (!receivedBy.trim()) setReceivedBy(defaultIo(user));
-     if (!seizingOfficer.trim()) setSeizingOfficer(defaultIo(user));
      setMsg({
        kind: 'ok',
        text: `${fir.firNo} selected from CMS (${fir.policeStation || '—'})${parsed.length ? ` — ${parsed.length} legal section(s) locked` : ''}. Review below, then click Next.`,
@@ -399,7 +407,6 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
      // Do not carry over previous Seizure DD details when picking Register FIR/DD.
      setActualSeizureDdNo(''); setActualSeizureDate(''); setActualSeizureTime(''); setActualSeizureLocked(false);
      if (!receivedBy.trim()) setReceivedBy(defaultIo(user));
-     if (!seizingOfficer.trim()) setSeizingOfficer(defaultIo(user));
      setMsg({
        kind: 'ok',
        text: isCms
@@ -443,7 +450,6 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
       // straight to item entry without step 1 blocking on empty required
       // fields.  Received-By defaults to the signed-in Moharrir.
       if (!receivedBy.trim()) setReceivedBy(defaultIo(user));
-      if (!seizingOfficer.trim()) setSeizingOfficer(defaultIo(user));
       // Fill the details in place and STAY on Step 1 (same page) — do NOT
       // auto-advance to Step 2. The MM can review the loaded details and
       // click "Next" when ready to add the seized item(s).
@@ -654,7 +660,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
           witness1: null, witness2: null,  // removed from form
           receivedBy, malkhanaLocation: '',
           legalSections: legalSections.map(s => lsKey(s.actCode, s.sectionNo)),
-          seizingOfficer: seizingOfficer.trim() ? seizingOfficer : defaultIo(user),
+          seizingOfficer: seizingOfficer.trim(),
         },
         items: await Promise.all(items.map(async (it) => {
           const cat = getCat(categories, it.categoryId);
@@ -684,7 +690,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
             }
             itemFields.push({ key: 'attachments', value: JSON.stringify(uploadedMeta) });
           }
-          const isOtherMalkhana = it.sectionLetter === '__OTHER_MALKHANA__';
+          const isOtherMalkhana = isOtherMalkhanaSection(it.sectionLetter);
           if (isOtherMalkhana) {
             const st = it.otherMalkhanaStation.trim();
             const ofir = it.otherMalkhanaFir.trim();
@@ -696,10 +702,10 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
             : it.physicalStorage;
           return {
             itemType: (cat?.subTypes && it.subType) ? `${cat.label} — ${it.subType}` : (cat?.label || ''),
-            sectionLetter: isOtherMalkhana ? '' : it.sectionLetter,
+            sectionLetter: it.sectionLetter,
             category: it.categoryId,
             subType: it.subType,
-            malkhanaSection: isOtherMalkhana ? 'OTHER_MALKHANA' : it.sectionLetter,
+            malkhanaSection: it.sectionLetter,
             legalSections: legalSections.map(s => lsKey(s.actCode, s.sectionNo)),
             seizingOfficer: it.seizingOfficer,
             quantity: it.quantity,
@@ -707,7 +713,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
             physicalStorage: combinedStorage,
             remarks: it.remarks,
             photo: primaryPhotoDataUrl,
-            status: 'Seized',
+            status: 'In Malkhana',
             sealSealed: it.sealSealed,
             sealNo: it.sealNo,
             sealBy: it.sealBy,
@@ -716,7 +722,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
         })),
       });
       const ids = res.items.map(i => i.itemId).join(', ');
-      setMsg({ kind: 'ok', text: `Registered ${res.items.length} item(s) under ${fullNo}. Sr. No(s): ${ids}. Status: Seized.` });
+      setMsg({ kind: 'ok', text: `Registered ${res.items.length} item(s) under ${fullNo}. Sr. No(s): ${ids}. Status: In Malkhana.` });
       onCreated();
       setTimeout(() => { reset(); onClose(); }, 1400);
     } catch (err) {
@@ -773,7 +779,9 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
         </div>
 
         {station && (
-          <div className="station-badge">📍 Station: <b>{station}</b> &nbsp;·&nbsp; Moharrir: <b>{user?.name}</b></div>
+          <div className="station-badge">
+            📍 Station: <b>{station}</b> &nbsp;·&nbsp; {user?.designation || 'Officer'}: <b>{user?.name}</b>
+          </div>
         )}
 
         {/* ============ SCROLLABLE BODY ============ */}
@@ -784,30 +792,29 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
               {/* --- Record group --- */}
               <section className="rc-group">
                 <div className="rc-grid">
-                  <label>Record Type
-                    <div className="rc-radio-row" role="radiogroup" aria-label="Record Type">
-                      <label className="rc-radio">
-                        <input
-                          type="radio"
-                          name="recordType"
-                          value="FIR"
-                          checked={recordType === 'FIR'}
-                          onChange={() => { setRecordType('FIR'); setFirExists(null); setFirLoaded(false); setFirOpen(false); setFirHits([]); }}
-                        />
-                        <span>FIR</span>
-                      </label>
-                      <label className="rc-radio">
-                        <input
-                          type="radio"
-                          name="recordType"
-                          value="DD"
-                          checked={recordType === 'DD'}
-                          onChange={() => { setRecordType('DD'); setFirExists(null); setFirLoaded(false); setFirOpen(false); setFirHits([]); }}
-                        />
-                        <span>DD (Daily Diary)</span>
-                      </label>
+                  <div className="rc-type-field">
+                    <span className="rc-type-lbl">Record Type</span>
+                    <div className="rc-type-duo" role="radiogroup" aria-label="Record Type">
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={recordType === 'FIR'}
+                        className={`rc-type-btn${recordType === 'FIR' ? ' active' : ''}`}
+                        onClick={() => { setRecordType('FIR'); setFirExists(null); setFirLoaded(false); setFirOpen(false); setFirHits([]); }}
+                      >
+                        FIR
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={recordType === 'DD'}
+                        className={`rc-type-btn${recordType === 'DD' ? ' active' : ''}`}
+                        onClick={() => { setRecordType('DD'); setFirExists(null); setFirLoaded(false); setFirOpen(false); setFirHits([]); }}
+                      >
+                        DD
+                      </button>
                     </div>
-                  </label>
+                  </div>
 
                   <label><span>{refLabel} <span style={{ color: 'var(--seal-red)' }} aria-hidden="true">*</span></span>
                     <div className="rc-fir-row fir-typeahead" ref={firBoxRef}>
@@ -1159,10 +1166,9 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                           <select value={it.sectionLetter} onChange={e => patchItem(it.localId, { sectionLetter: e.target.value })}>
                             <option value="">— select location —</option>
                             {racks.map(r => <option key={r.letter} value={r.letter}>Part {r.letter} — {r.name}</option>)}
-                            <option value="__OTHER_MALKHANA__">Other Malkhana (Held at another PS)</option>
                           </select>
                         </label>
-                        {it.sectionLetter === '__OTHER_MALKHANA__' && (
+                        {isOtherMalkhanaSection(it.sectionLetter) && (
                           <>
                             <label>Malkhana / Police Station Name
                               <input

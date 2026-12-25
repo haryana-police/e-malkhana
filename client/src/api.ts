@@ -35,8 +35,20 @@ export function setCurrentMm(id: string, station: string = '') {
   currentMmId = (id || 'anonymous').toUpperCase();
   currentMmStation = String(station || '').trim();
 }
-export function getCurrentMm() { return currentMmId; }
+export function getCurrentMm() { return resolveMmId(); }
 export function getCurrentMmStation() { return currentMmStation; }
+
+function resolveMmId(): string {
+  if (currentMmId && currentMmId !== 'anonymous') return currentMmId;
+  try {
+    const raw = localStorage.getItem('emalkhana_user_v1');
+    if (raw) {
+      const u = JSON.parse(raw);
+      if (u?.id) return String(u.id).toUpperCase();
+    }
+  } catch { /* ignore storage errors */ }
+  return currentMmId || 'anonymous';
+}
 
 // Cold-start retry: a fresh Vercel function instance can take 1-3s to
 // load the Postgres mirror (boot IIFE + Neon HTTP roundtrip).  During that
@@ -65,8 +77,9 @@ function isColdStartError(status: number, body: any): boolean {
 async function get<T>(path: string): Promise<T> {
   const MAX_RETRIES = 3;
   for (let attempt = 0; ; attempt++) {
+    const mmId = resolveMmId();
     const res = await fetch(`${base}${path}`, {
-      headers: { 'X-MM-Id': currentMmId, 'X-MM-Name': currentMmId, 'X-MM-Station': currentMmStation },
+      headers: { 'X-MM-Id': mmId, 'X-MM-Name': mmId, 'X-MM-Station': currentMmStation },
     });
     if (!res.ok) {
       const text = await res.text().catch(() => '');
@@ -100,7 +113,7 @@ export class ApiError extends Error {
 async function send<T>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body: unknown): Promise<T> {
   const res = await fetch(`${base}${path}`, {
     method,
-    headers: { 'Content-Type': 'application/json', 'X-MM-Id': currentMmId, 'X-MM-Name': currentMmId },
+    headers: { 'Content-Type': 'application/json', 'X-MM-Id': resolveMmId(), 'X-MM-Name': resolveMmId() },
     // Only attach a body when there is one to send.  The previous
     // `method === 'DELETE' ? undefined : ...` short-circuit silently
     // stripped payloads from DELETE calls, which broke
@@ -397,7 +410,7 @@ export const api = {
       get<{ backups: { filename: string; size: number; createdAt: string }[]; backupDir?: string }>('/v1/system/backups-list'),
     systemBackupDownload: async (filename: string) => {
       const res = await fetch(`${base}/v1/system/backups/download/${encodeURIComponent(filename)}`, {
-        headers: { 'x-mm-id': currentMmId },
+        headers: { 'x-mm-id': resolveMmId() },
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -419,7 +432,7 @@ export const api = {
       send<{ success: boolean; filename?: string; error?: string | null }>('POST', '/v1/system/restore', { filename }),
     systemBackupGdriveLatest: async () => {
       const res = await fetch(`${base}/v1/system/backups/gdrive/latest`, {
-        headers: { 'x-mm-id': currentMmId },
+        headers: { 'x-mm-id': resolveMmId() },
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));

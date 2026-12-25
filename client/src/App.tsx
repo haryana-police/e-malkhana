@@ -523,6 +523,8 @@ export default function App() {
                     asPage
                     single={false}
                     initialTab={stateTab}
+                    racks={data.racks}
+                    onRacksChange={onRacksChange}
                     onClose={() => navigate('/')}
                     onUpdated={onAlertsUpdated}
                     onOpenSectionsManager={() => setOpenSectionsManager(true)}

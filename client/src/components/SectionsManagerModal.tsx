@@ -8,6 +8,7 @@ interface Props {
   onClose: () => void;
   onSaved: (racks: RackItem[]) => void;
   asPage?: boolean;
+  inline?: boolean;
 }
 
 interface DeleteTarget {
@@ -21,7 +22,7 @@ const byOrder = (a: RackItem, b: RackItem) =>
   a.letter.length - b.letter.length ||
   a.letter.localeCompare(b.letter);
 
-export function SectionsManagerModal({ open, racks, onClose, onSaved, asPage = false }: Props) {
+export function SectionsManagerModal({ open, racks, onClose, onSaved, asPage = false, inline = false }: Props) {
   const [all, setAll]               = useState<RackItem[]>([]);  // includes deactivated, in display order
   const [draft, setDraft]           = useState<Record<string, string>>({});
   const [activeMap, setActiveMap]   = useState<Record<string, boolean>>({});
@@ -37,7 +38,7 @@ export function SectionsManagerModal({ open, racks, onClose, onSaved, asPage = f
   // sidebar's `racks` prop only contains active sections, but the manager
   // must show the deactivated ones too so admins can re-activate them.
   useEffect(() => {
-    if (!open && !asPage) return;
+    if (!open && !asPage && !inline) return;
     setMsg(null);
     setNewName('');
     setDelTarget(null);
@@ -210,10 +211,12 @@ export function SectionsManagerModal({ open, racks, onClose, onSaved, asPage = f
 
   const content = (
     <>
-      <div className="settings-focus-head">
-        <span className="settings-focus-eyebrow">System Setting</span>
-        <h3 className="settings-focus-title">Malkhana Locations</h3>
-      </div>
+      {!inline && (
+        <div className="settings-focus-head">
+          <span className="settings-focus-eyebrow">System Setting</span>
+          <h3 className="settings-focus-title">Malkhana Locations</h3>
+        </div>
+      )}
 
       <div className="ss5-toolbar">
         <div className="ss5-sub" style={{ margin: 0, flex: '1 1 260px' }}>
@@ -242,7 +245,7 @@ export function SectionsManagerModal({ open, racks, onClose, onSaved, asPage = f
       </div>
 
       <div className="ss5-card" style={{ flexShrink: 0 }}>
-        <div className="ss5-table-wrap" style={{ maxHeight: '48vh', overflowY: 'auto' }}>
+        <div className="ss5-table-wrap" style={inline ? undefined : { maxHeight: '48vh', overflowY: 'auto' }}>
           {visible.length === 0 ? (
             <div className="ss5-empty">No sections match this filter.</div>
           ) : (
@@ -329,11 +332,45 @@ export function SectionsManagerModal({ open, racks, onClose, onSaved, asPage = f
 
       <div className="form-actions" style={{ marginTop: 10 }}>
         <button className="btn ghost" onClick={reset} disabled={busy}>Reset</button>
-        <button className="btn ghost" onClick={onClose} disabled={busy}>Close</button>
+        {!inline && <button className="btn ghost" onClick={onClose} disabled={busy}>Close</button>}
         <button className="btn" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save all'}</button>
       </div>
     </>
   );
+
+  if (inline) {
+    return (
+      <div>
+        {content}
+        {delTarget && (
+          <div className="overlay open" onClick={e => { if (e.target === e.currentTarget && !busy) setDelTarget(null); }}>
+            <div className="form-card" style={{ maxWidth: 380 }}>
+              <h3>Delete Part {delTarget.letter}?</h3>
+              <div className="sub" style={{ marginBottom: 16 }}>
+                Section <b>"{delTarget.name}"</b> will be removed from the register.
+                {delTarget.count > 0 && (
+                  <div style={{ color: 'var(--seal-red)', marginTop: 6 }}>
+                    {delTarget.count} case(s) are still stored here — move or dispose them first.
+                  </div>
+                )}
+              </div>
+              <div className="form-actions">
+                <button className="btn ghost" onClick={() => setDelTarget(null)} disabled={busy}>Cancel</button>
+                <button
+                  className="btn"
+                  onClick={confirmDelete}
+                  disabled={busy || delTarget.count > 0}
+                  style={{ background: 'var(--seal-red)', borderColor: 'var(--seal-red)' }}
+                >
+                  {busy ? 'Deleting…' : 'Delete section'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (asPage) {
     return (

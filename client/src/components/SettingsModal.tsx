@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
-import type { AlertConfig, AuditEntry, CaseRow, CaseStatus, CategoryFieldDef, CategoryOfItem, MovementLogRow, MovementType } from '../types';
+import type { AlertConfig, AuditEntry, CaseRow, CaseStatus, CategoryFieldDef, CategoryOfItem, MovementLogRow, MovementType, RackItem } from '../types';
+import { SectionsManagerModal } from './SectionsManagerModal';
 
 interface Props {
   open: boolean;
@@ -8,7 +9,9 @@ interface Props {
   onUpdated: (cfg: AlertConfig) => void;
   onOpenSectionsManager?: () => void;
   onOpenItemTypeManager?: () => void;
-  initialTab?: 'thresholds' | 'fields' | 'backup' | 'log' | 'movements' | 'movementTypes' | 'submissions' | 'database' | 'live';
+  racks?: RackItem[];
+  onRacksChange?: (racks: RackItem[]) => void;
+  initialTab?: 'thresholds' | 'fields' | 'backup' | 'log' | 'movements' | 'movementTypes' | 'sections' | 'submissions' | 'database' | 'live';
   // When true, show ONLY the requested part (no tab bar). Used when the
   // user clicks a specific System Setting part from the sidebar, so they
   // land on that one part instead of the whole settings surface.
@@ -27,6 +30,7 @@ const FOCUS_TITLE: Record<string, string> = {
   log: 'Activity log',
   movements: 'Movement Logs',
   movementTypes: 'Movement Types',
+  sections: 'Malkhana Sections',
   submissions: 'Daily Submission',
   database: 'Database',
   live: 'Live Data',
@@ -53,8 +57,8 @@ function fmtTime(iso: string) {
   return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true });
 }
 
-export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager, onOpenItemTypeManager, initialTab, single, asPage = false }: Props) {
-  const [tab, setTab] = useState<'thresholds' | 'fields' | 'log' | 'backup' | 'movements' | 'movementTypes' | 'submissions' | 'database' | 'live'>('backup');
+export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager, onOpenItemTypeManager, racks = [], onRacksChange, initialTab, single, asPage = false }: Props) {
+  const [tab, setTab] = useState<'thresholds' | 'fields' | 'log' | 'backup' | 'movements' | 'movementTypes' | 'sections' | 'submissions' | 'database' | 'live'>('backup');
   const [cfg, setCfg] = useState<AlertConfig | null>(null);
   const [backup, setBackup] = useState<any>(null);
   const [backupLog, setBackupLog] = useState<any[]>([]);
@@ -194,7 +198,7 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
   const userSummary: Record<string, number> = {};
   for (const e of visibleLog) userSummary[e.userId] = (userSummary[e.userId] || 0) + 1;
 
-  const isMoreTab = tab === 'thresholds' || tab === 'movements' || tab === 'submissions' || tab === 'database' || tab === 'live';
+  const isMoreTab = tab === 'thresholds' || tab === 'movements';
 
   const content = (
     <>
@@ -257,16 +261,16 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
               <div className="ss-tile-meta">Status vocabulary</div>
             </button>
 
-            {onOpenSectionsManager && (
-              <button
-                type="button"
-                className="ss-tile"
-                onClick={() => { onOpenSectionsManager(); }}
-              >
-                <div className="ss-tile-name">Malkhana Sections</div>
-                <div className="ss-tile-meta">Racks &amp; storage</div>
-              </button>
-            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'sections'}
+              className={`ss-tile${tab === 'sections' ? ' active' : ''}`}
+              onClick={() => setTab('sections')}
+            >
+              <div className="ss-tile-name">Malkhana Sections</div>
+              <div className="ss-tile-meta">Racks &amp; storage</div>
+            </button>
 
             <button
               type="button"
@@ -276,7 +280,7 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
               onClick={() => { if (!isMoreTab) setTab('thresholds'); }}
             >
               <div className="ss-tile-name">More</div>
-              <div className="ss-tile-meta">6 extra tools</div>
+              <div className="ss-tile-meta">3 extra tools</div>
             </button>
           </div>
 
@@ -299,24 +303,6 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
                 type="button"
                 onClick={() => setTab('movements')}
               >Movement Logs</button>
-              <button
-                className={`ss-more-chip${tab === 'submissions' ? ' active' : ''}`}
-                type="button"
-                onClick={() => setTab('submissions')}
-                title="Lock / finalize the daily Malkhana register"
-              >Daily Submission</button>
-              <button
-                className={`ss-more-chip${tab === 'database' ? ' active' : ''}`}
-                type="button"
-                onClick={() => setTab('database')}
-                title="Database cleanup & data integrity (dev)"
-              >Database</button>
-              <button
-                className={`ss-more-chip${tab === 'live' ? ' active' : ''}`}
-                type="button"
-                onClick={() => setTab('live')}
-                title="Developer live data modification (bypass locks)"
-              >Live Data</button>
             </div>
           )}
         </>
@@ -571,6 +557,18 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
 
       {activeTab === 'movementTypes' && (
         <MovementTypesManager />
+      )}
+      {activeTab === 'sections' && (
+        <SectionsManagerModal
+          open
+          inline
+          racks={racks}
+          onClose={() => setTab('backup')}
+          onSaved={(nextRacks) => {
+            if (onRacksChange) onRacksChange(nextRacks);
+            else if (onOpenSectionsManager) onOpenSectionsManager();
+          }}
+        />
       )}
       {activeTab === 'submissions' && (
         <DailySubmissionsTab />

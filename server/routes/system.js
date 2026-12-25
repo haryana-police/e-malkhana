@@ -24,10 +24,11 @@ const isDriveConfigured = () => Boolean(
   || process.env.GOOGLE_APPLICATION_CREDENTIALS
 );
 
-// --- Auth & Role Middleware (aligned with e-Malkhana's req.mm session headers) ---
+// --- Auth Middleware (aligned with e-Malkhana's req.mm session headers) ---
 function authenticate(req, res, next) {
-  const id = req.mm?.id;
-  if (!id || id === 'anonymous') {
+  const raw = req.mm?.id || req.headers['x-mm-id'];
+  const id = Array.isArray(raw) ? raw[0] : String(raw || '').trim();
+  if (!id || id.toLowerCase() === 'anonymous') {
     return res.status(401).json({ error: 'Authentication required' });
   }
   next();
@@ -68,8 +69,8 @@ function resolveBackupPath(filename) {
   return { backupDir, filename: base, fullPath: resolved };
 }
 
-// Protect all /api/v1/system/* routes
-router.use(authenticate, requireRole(['developer', 'admin']));
+// Allow any authenticated (logged-in) user to manage Backup & Restore.
+router.use(authenticate);
 
 // 1. GET /api/v1/system/settings/backup-time
 router.get('/settings/backup-time', async (_req, res, next) => {

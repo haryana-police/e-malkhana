@@ -28,8 +28,16 @@ const DRIVE_FOLDER   = process.env.GOOGLE_DRIVE_FOLDER_ID || process.env.GDRIVE_
 export function getBackupDir() {
   const raw = process.env.BACKUP_DIR || join(__dirname, '..', 'backups');
   const dir = resolve(raw);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+  try {
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    fs.accessSync(dir, fs.constants.W_OK);
+  } catch (e) {
+    throw Object.assign(
+      new Error(`Cannot write to backup directory "${dir}" — check folder permissions or set BACKUP_DIR in server/.env (${e.message})`),
+      { status: 500 },
+    );
   }
   return dir;
 }

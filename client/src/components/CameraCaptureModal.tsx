@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 interface Props {
   open: boolean;
@@ -69,8 +70,12 @@ export function CameraCaptureModal({ open, title = 'Capture Photo', onCapture, o
   }
 
   if (!open) return null;
-  return (
-    <div className="overlay cam-overlay open" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+  return createPortal(
+    <div
+      className="overlay overlay-fs cam-overlay open"
+      style={{ zIndex: 1300 }}
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+    >
       <div className="cam-modal" role="dialog" aria-modal="true" aria-label={title}>
         <div className="cam-head">
           <h3>{title}</h3>
@@ -94,6 +99,7 @@ export function CameraCaptureModal({ open, title = 'Capture Photo', onCapture, o
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

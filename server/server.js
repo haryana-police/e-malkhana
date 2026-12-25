@@ -860,7 +860,7 @@ app.post('/api/cases', async (req, res, next) => {
 // Malkhana Sr. No. (sequence) per item; returns the new case row + metadata
 // the caller needs to write the per-item case_property row.
 async function createOneCase(req, body) {
-  const required = ['seizingOfficer']; // firOrDd, itemType, section, photo are OPTIONAL
+  const required = []; // firOrDd, itemType, section, photo, seizingOfficer are optional at API level
   for (const k of required) if (!body[k]) { const e = new Error(`missing field: ${k}`); e.status = 400; throw e; }
 
   const secLetter = String(body.section || '').trim().replace(/^PART\s+/i, '').toUpperCase();
@@ -959,7 +959,7 @@ async function createOneCase(req, body) {
     itemType:   itemTypeName || body.itemType || '',
     itemSub:    body.itemSub || '',
     section:    section ? `PART ${section.letter}` : '',
-    status:     body.status || 'Seized',
+    status:     body.status || 'In Malkhana',
     seizingOfficer: body.seizingOfficer,
     itemId,
     imageUrl:   body.photo || undefined,
@@ -1026,7 +1026,7 @@ app.post('/api/cases/batch', async (req, res, next) => {
         legalSections: it.legalSections || c.legalSections || [],
         description: it.description || '',
         photo: it.photo || undefined,
-        status: it.status || c.status || 'Seized',
+        status: it.status || c.status || 'In Malkhana',
       });
       // 3) Write the case_property (common + per-item specific + seal block).
       const common = {
@@ -1038,7 +1038,7 @@ app.post('/api/cases/batch', async (req, res, next) => {
         physicalStorage: it.physicalStorage ?? c.physicalStorage,
         photoUrl: (it.photo ? (await apiUploadInline(it.photo)) : undefined) || c.photoUrl,
         remarks: it.remarks ?? c.remarks,
-        status: it.status || c.status || 'Seized',
+        status: it.status || c.status || 'In Malkhana',
         dateOfReceipt: it.dateOfReceipt ?? c.dateOfReceipt,
         receivedBy: it.receivedBy ?? c.receivedBy,
         malkhanaLocation: it.malkhanaLocation ?? c.malkhanaLocation,
@@ -2880,7 +2880,7 @@ app.post('/api/case-property', async (req, res, next) => {
       physicalStorage: common.physicalStorage,
       photoUrl: common.photoUrl,
       remarks: common.remarks,
-      status: common.status || 'Seized',
+      status: common.status || 'In Malkhana',
       dateOfReceipt: common.dateOfReceipt ?? null,
       receivedBy: common.receivedBy ?? null,
       malkhanaLocation: common.malkhanaLocation ?? null,

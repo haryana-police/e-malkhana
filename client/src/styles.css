@@ -1092,7 +1092,8 @@ tr.row-clickable:focus-visible { box-shadow: inset 2px 0 0 var(--khaki); }
 .overlay.open{ display:flex !important; }
 .overlay > .form-card,
 .overlay > .tag-card,
-.overlay > .timeline-card{
+.overlay > .timeline-card,
+.overlay > .cam-modal{
   margin: auto !important;
   max-height: 88vh;
   overflow-y: auto;
@@ -1380,26 +1381,32 @@ tr.row-clickable:focus-visible { box-shadow: inset 2px 0 0 var(--khaki); }
 }
 
 /* ---- full-page mode for Register New Case Property ---- */
+.main:has(.rc-page-wrap){
+  padding: 0 !important;
+  max-width: none !important;
+}
 .rc-page-wrap{
   width:100%;
   display:flex;
-  justify-content:center;
-  padding:22px 20px 40px;
+  justify-content:stretch;
+  padding:0;
 }
 .form-card.rc-page{
   width:100%;
-  max-width:1120px;
+  max-width:none;
+  min-height:calc(100vh - 81px);
   max-height:none;
   overflow:visible;
-  box-shadow:0 2px 14px rgba(20,36,61,0.10);
-  border:1px solid var(--paper-darker);
+  border-radius:0;
+  box-shadow:none;
+  border:0;
 }
 .form-card.rc-page .rc-body{
   overflow:visible;
   flex:0 1 auto;
 }
 @media (max-width: 900px){
-  .rc-page-wrap{ padding:14px 10px 32px; }
+  .rc-page-wrap{ padding:0; }
 }
 
 /* ---- redesigned Register New Case Property ---- */
@@ -5019,6 +5026,11 @@ input, select, textarea{
     0 12px 32px rgba(20,36,61,0.16),
     0 32px 60px rgba(20,36,61,0.08);
 }
+.form-card.rc-page {
+  border-top: 0;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
 
 /* ---- Modal Title Block ---- */
 .rc-head h3 {
@@ -6957,6 +6969,46 @@ tr.fir-sub-row td:first-child{
 .split-qty-bar.over .split-qty-rem,
 .split-qty-bar.over .split-qty-rem b{
   color: var(--seal-red);
+}
+
+/* ============ REGISTER CASE: RECORD TYPE SIDE-BY-SIDE TOGGLE ============ */
+.rc-type-field{
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.rc-type-lbl{
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--slate-soft);
+}
+.rc-type-duo{
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  height: 38px;
+}
+.rc-type-btn{
+  border-radius: 5px;
+  border: 1.5px solid var(--line);
+  background: #FFFFFF;
+  color: var(--ink-navy);
+  font-family: 'IBM Plex Sans', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.rc-type-btn:hover:not(.active){
+  border-color: var(--ink-navy);
+  background: var(--white-paper);
+}
+.rc-type-btn.active{
+  background: var(--ink-navy);
+  border-color: var(--ink-navy);
+  color: #FAF7EE;
 }
 @media (max-width: 640px){
   .ml-search{ width: 100%; }
