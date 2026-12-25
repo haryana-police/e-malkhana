@@ -7197,3 +7197,172 @@ table.movements-table tbody tr:hover td{
   color: #ffffff !important;
   border-color: #b42318 !important;
 }
+
+/* ============================================================
+   Login Portal Redesign (Option 1 — Extended Gold Masthead)
+   ============================================================ */
+.login-page{
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(circle at top, #e7edf5 0%, #efeae0 100%);
+}
+.login-portal-stripe{
+  height: 4px;
+  background: linear-gradient(90deg, #d96c16 0%, #f0b44c 50%, #d96c16 100%);
+  width: 100%;
+  flex-shrink: 0;
+}
+.login-portal-banner{
+  width: 100%;
+  flex-shrink: 0;
+  background-color: #0f213a;
+  background-image:
+    radial-gradient(ellipse at 18% 50%, rgba(240, 180, 76, 0.16), transparent 55%),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.03) 0px,
+      rgba(255, 255, 255, 0.03) 1px,
+      transparent 1px,
+      transparent 14px
+    );
+  border-bottom: 2px solid rgba(212, 175, 55, 0.52);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.22);
+}
+.login-portal-inner{
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 22px 24px 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.login-portal-brand{
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+.login-portal-crest-wrap{
+  width: 58px;
+  height: 64px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(240, 180, 76, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 6px rgba(0, 0, 0, 0.25);
+}
+.login-portal-crest{
+  width: 46px;
+  height: 50px;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.4));
+}
+.login-portal-copy{
+  min-width: 0;
+}
+.login-portal-badge{
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  margin-bottom: 6px;
+  border-radius: 5px;
+  background: rgba(240, 180, 76, 0.18);
+  border: 1px solid rgba(240, 180, 76, 0.6);
+  color: #ffd275;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  line-height: 1.25;
+}
+.login-portal-title{
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #ffffff;
+  letter-spacing: 0.015em;
+}
+.login-portal-meta-wrap{
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  flex-shrink: 0;
+}
+.login-portal-meta{
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  background: rgba(52, 211, 153, 0.14);
+  color: #bbf7d0;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.login-portal-meta-sub{
+  margin-top: 5px;
+  font-size: 11px;
+  color: #cbd5e1;
+  letter-spacing: 0.03em;
+}
+.login-portal-dot{
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34d399;
+  flex-shrink: 0;
+}
+.login-page .login-shell{
+  min-height: 0;
+  flex: 1;
+  background: transparent;
+  padding: 28px 20px 36px;
+}
+.login-page .login-split-card{
+  border-radius: 16px;
+  border: 1px solid #d6cfc0;
+  box-shadow: 0 18px 40px rgba(15, 33, 58, 0.14);
+}
+.login-page .login-left-pane{
+  background: #fffdf8;
+}
+.login-welcome-head{
+  border-left: 4px solid #d96c16;
+  padding-left: 12px;
+  margin-bottom: 18px;
+}
+.login-page .login-welcome-title{
+  margin: 0;
+  font-size: 24px;
+  color: #0f213a;
+}
+.login-page .login-welcome-sub{
+  margin: 4px 0 0;
+}
+.login-page .login-submit-btn{
+  background: linear-gradient(90deg, #0f213a 0%, #1a3a63 100%);
+  box-shadow: 0 6px 16px rgba(15, 33, 58, 0.22);
+}
+.login-page .login-submit-btn:hover:not(:disabled){
+  background: linear-gradient(90deg, #0a182b 0%, #142f52 100%);
+}
+.login-page .login-right-pane{
+  background: linear-gradient(160deg, #0d3b32 0%, #092a24 100%);
+}
+@media (max-width: 640px){
+  .login-portal-inner{ padding: 16px 14px 24px; gap: 12px; }
+  .login-portal-crest-wrap{ width: 46px; height: 52px; }
+  .login-portal-crest{ width: 36px; height: 40px; }
+  .login-portal-badge{ font-size: 11px; letter-spacing: 0.16em; padding: 2px 8px; }
+  .login-portal-title{ font-size: 21px; }
+  .login-portal-meta-wrap{ display: none; }
+  .login-page .login-shell{ padding: 18px 12px 28px; }
+}

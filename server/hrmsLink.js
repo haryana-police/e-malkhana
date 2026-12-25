@@ -337,6 +337,120 @@ export async function authenticate(loginId, password) {
   return { ok: true, user };
 }
 
+/**
+ * Resolve a Panipat MM / SHO officer by registered Mobile Number or UPC for OTP login.
+ * Strictly read-only against HRMS. Returns:
+ *   - { ok: true, user, mobile }
+ *   - { ok: false, code: 'not_found' | 'not_allowed' | 'unit_not_allowed' | 'no_mobile' | 'ambiguous' | 'unavailable', error }
+ */
+export async function lookupOfficerForOtp(identifier) {
+  const raw = String(identifier || '').trim();
+  if (!raw) return { ok: false, code: 'not_found', error: 'Enter a mobile number or UPC.' };
+  const digits = raw.replace(/\D/g, '');
+  const isMobile = digits.length === 10 || (digits.length === 12 && digits.startsWith('91'));
+  const mobile10 = digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits;
+
+  try {
+    const { rows } = isMobile
+      ? await q(
+        `SELECT p.upc, p.name, p.rank, p.raw_rank, p.role, p.belt_no, p.mobile,
+                p.working_unit_id, u.name AS unit_name
+           FROM persons p
+           LEFT JOIN units u ON u.id = COALESCE(NULLIF(p.working_unit_id, ''), p.du_id)
+          WHERE regexp_replace(COALESCE(p.mobile, ''), '\\D', '', 'g') LIKE '%' || $1
+          LIMIT 25`,
+        [mobile10]
+      )
+      : await q(
+        `SELECT p.upc, p.name, p.rank, p.raw_rank, p.role, p.belt_no, p.mobile,
+                p.working_unit_id, u.name AS unit_name
+           FROM persons p
+           LEFT JOIN units u ON u.id = COALESCE(NULLIF(p.working_unit_id, ''), p.du_id)
+          WHERE UPPER(TRIM(p.upc)) = UPPER($1)
+             OR UPPER(TRIM(COALESCE(p.belt_no, ''))) = UPPER($1)
+          LIMIT 10`,
+        [raw]
+      );
+
+    if (!rows.length) {
+      return {
+        ok: false,
+        code: 'not_found',
+        error: isMobile
+          ? 'No officer is registered with this mobile number.'
+          : 'No officer is registered with this UPC / Belt No.',
+      };
+    }
+
+    // Filter to Panipat district + MM/SHO role only.
+    const units = await allowedUnits();
+    const roleMatches = rows.filter(r => Boolean(malkhanaRoleOf(r.role)));
+    if (!roleMatches.length) {
+      const sample = rows[0];
+      return {
+        ok: false,
+        code: 'not_allowed',
+        error: 'Not authorised to login',
+        hint: `${sample.name} (${sample.role || 'Staff'}) — only ${scopeLabel()} SHO and MM (Malkhana Moharrir) are authorised.`,
+      };
+    }
+    const unitMatches = roleMatches.filter(r => !units.size || units.has(String(r.working_unit_id || '').toLowerCase()));
+    if (!unitMatches.length) {
+      const sample = roleMatches[0];
+      return {
+        ok: false,
+        code: 'unit_not_allowed',
+        error: 'Not authorised to login',
+        hint: `${sample.name} is posted outside ${scopeLabel()} (${sample.unit_name || 'Unknown unit'}).`,
+      };
+    }
+
+    // Collapse duplicate UPC rows for the same officer.
+    const uniq = [];
+    const seenUpc = new Set();
+    for (const r of unitMatches) {
+      const k = String(r.upc || '').toUpperCase();
+      if (seenUpc.has(k)) continue;
+      seenUpc.add(k);
+      uniq.push(r);
+    }
+    const officer = uniq[0];
+    const cleanMobile = String(officer.mobile || '').replace(/\D/g, '');
+    if (cleanMobile.length < 10) {
+      return {
+        ok: false,
+        code: 'no_mobile',
+        error: 'No mobile number is registered for this account in HRMS. Contact your district OSI.',
+      };
+    }
+
+    const role = malkhanaRoleOf(officer.role);
+    const user = {
+      id: String(officer.upc || raw).toUpperCase(),
+      name: String(officer.name || '').trim() || String(officer.upc || raw),
+      rank: rawRankOf(officer),
+      rawRank: String(officer.raw_rank || '').trim(),
+      substantiveRank: String(officer.rank || '').trim(),
+      designation: DESIGNATION[role],
+      station: String(officer.unit_name || officer.working_unit_id || '').trim(),
+      initials: initialsOf(officer.name),
+      upc: String(officer.upc || raw).toUpperCase(),
+      beltNumber: String(officer.belt_no || ''),
+      hrmsRole: role,
+      malkhanaRole: role,
+      workingUnitId: String(officer.working_unit_id || ''),
+      source: 'HRMS',
+    };
+    _userCache.set(user.id, user);
+    return { ok: true, user, mobile: cleanMobile.slice(-10) };
+  } catch (e) {
+    if (e.hrmsUnavailable) {
+      return { ok: false, code: 'unavailable', error: 'HRMS database is currently unavailable.' };
+    }
+    throw e;
+  }
+}
+
 /** Officer resolved during this process's lifetime — used by the audit middleware. */
 export function cachedUser(id) {
   return _userCache.get(String(id || '').trim().toUpperCase()) || null;

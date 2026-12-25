@@ -47,6 +47,8 @@ import {
   authenticate as hrmsAuthenticate, cachedUser as hrmsCachedUser,
   status as hrmsStatus, unitOfficers as hrmsUnitOfficers, scopeLabel as hrmsScopeLabel,
 } from './hrmsLink.js';
+import { lookupOfficerForOtp as hrmsLookupOfficerForOtp } from './hrmsLink.js';
+import { isOtpLoginEnabled, startOtpChallenge, verifyOtpChallenge, OTP_TTL_MINUTES } from './otp.js';
 import crypto from 'node:crypto';
 
 // Defence-in-depth: surface unhandled rejections instead of silently killing
@@ -735,6 +737,62 @@ app.post('/api/login', async (req, res) => {
   res.json({ user: { ...safe, source: safe.source || 'LOCAL' }, station: db.meta.station, asOf: formatAsOf(new Date()), authSource: 'LOCAL' });
   // Audit the login (using the same request that we now know is authenticated)
   await auditMm({ mm: { id: u.id, name: u.name } }, 'login', u.id, `Malkhana Moharrir signed in`);
+});
+
+// ---- Mobile / UPC OTP Login (same HRMS + BSNL pattern as SETU) ------------
+app.post('/api/login/otp/start', async (req, res) => {
+  try {
+    if (!isOtpLoginEnabled()) {
+      return res.status(403).json({ error: 'OTP login is switched off.' });
+    }
+    const identifier = String(req.body?.identifier || '').trim();
+    if (!identifier) {
+      return res.status(400).json({ error: 'Enter your registered mobile number or UPC.' });
+    }
+    const who = await hrmsLookupOfficerForOtp(identifier);
+    if (!who.ok) {
+      const status = ['not_allowed', 'unit_not_allowed'].includes(who.code) ? 403
+        : who.code === 'unavailable' ? 503
+          : 404;
+      return res.status(status).json({ error: who.error, hint: who.hint, code: who.code });
+    }
+    const challenge = await startOtpChallenge({
+      user: who.user,
+      mobile: who.mobile,
+      ip: req.ip || '',
+    });
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.json({
+      ok: true,
+      ...challenge,
+      displayName: who.user.name,
+      designation: who.user.designation,
+      station: who.user.station,
+      ttlMinutes: OTP_TTL_MINUTES,
+    });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message || 'Could not start OTP login.' });
+  }
+});
+
+app.post('/api/login/otp/verify', async (req, res) => {
+  try {
+    const challengeId = String(req.body?.challengeId || '').trim();
+    const code = String(req.body?.code || '').trim();
+    const { user } = await verifyOtpChallenge({ challengeId, code });
+    const db = getDb();
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.json({
+      user,
+      station: user.station || db.meta.station,
+      asOf: formatAsOf(new Date()),
+      authSource: 'HRMS_OTP',
+    });
+    await auditMm({ mm: { id: user.id, name: user.name } }, 'login',
+      user.id, `${user.designation} signed in via OTP (UPC ${user.upc})`);
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message || 'OTP verification failed.' });
+  }
 });
 
 app.get('/api/users', (_req, res) => {

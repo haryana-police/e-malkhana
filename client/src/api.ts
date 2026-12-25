@@ -270,6 +270,19 @@ export const api = {
 
   // writes
   login:         (loginId: string, password?: string) => send<{ user: User; station: string; asOf: string; authSource?: string }>('POST', '/login', { loginId, password }),
+  startOtpLogin: (identifier: string) => send<{
+    ok: boolean;
+    challengeId: string;
+    maskedMobile: string;
+    ttlMinutes: number;
+    dryRun: boolean;
+    devOtp?: string;
+    displayName?: string;
+    designation?: string;
+    station?: string;
+  }>('POST', '/login/otp/start', { identifier }),
+  verifyOtpLogin: (challengeId: string, code: string) =>
+    send<{ user: User; station: string; asOf: string; authSource?: string }>('POST', '/login/otp/verify', { challengeId, code }),
   // How this deployment lets officers in (HRMS-only MM/SHO vs demo logins too).
   loginConfig:   () => get<{ localLoginEnabled: boolean; authSource: string; roles: string[]; pinHint: string; identityField: string; scopeLabel?: string; unitScope?: string }>('/login-config'),
 
