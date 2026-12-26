@@ -483,6 +483,35 @@ export async function unitOfficers(unitId) {
   }
 }
 
+/**
+ * List police stations in the configured district scope for transfer / Other Malkhana
+ * dropdowns. Read-only, cached for 5 minutes.
+ */
+let _stationsCache = { at: 0, list: null };
+export async function listStations() {
+  if (_stationsCache.list && Date.now() - _stationsCache.at < SCOPE_TTL_MS) {
+    return _stationsCache.list;
+  }
+  try {
+    const { rows } = await q(
+      `WITH RECURSIVE tree AS (
+          SELECT id, name FROM units WHERE id = ANY($1::text[])
+          UNION ALL
+          SELECT u.id, u.name FROM units u JOIN tree t ON u.parent_id = t.id
+       )
+       SELECT DISTINCT name FROM tree
+        WHERE name IS NOT NULL AND trim(name) <> ''
+          AND (lower(id) LIKE 'ps-%' OR name ILIKE 'PS %' OR name ILIKE '%Police Station%')
+        ORDER BY name`, [SCOPE_ROOTS]);
+    const list = rows.map(r => String(r.name || '').trim()).filter(Boolean);
+    _stationsCache = { at: Date.now(), list };
+    return list;
+  } catch (e) {
+    if (e.hrmsUnavailable) return [];
+    throw e;
+  }
+}
+
 /** Link health + how many MM / SHO identities HRMS would hand out. */
 export async function status() {
   if (_statusCache && Date.now() - _statusCache.at < 60000) return _statusCache.value;

@@ -8208,3 +8208,132 @@ label.other-station-box{
   background: #fffdf5 !important;
   margin-top: 4px;
 }
+
+/* ============ UNIVERSAL WORD-PREFIX SEARCHABLE DROPDOWN ============ */
+.ss-combo{
+  position: relative;
+  width: 100%;
+  font-family: 'Inter', 'IBM Plex Sans', sans-serif;
+}
+.ss-combo-wrap{
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.ss-combo-input{
+  width: 100%;
+  padding-right: 32px !important;
+  cursor: pointer;
+}
+.ss-combo-input:focus{
+  cursor: text;
+}
+.ss-combo.is-disabled .ss-combo-input{
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+.ss-combo-caret{
+  position: absolute;
+  right: 10px;
+  pointer-events: none;
+  color: var(--slate-soft);
+  font-size: 12px;
+}
+.ss-combo-clear{
+  position: absolute;
+  right: 7px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: var(--paper-dark);
+  color: var(--ink-navy);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.ss-combo-clear:hover{
+  background: var(--line);
+}
+.ss-combo-menu{
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 1500;
+  background: #fffdf8;
+  border: 1.5px solid var(--ink-navy);
+  border-radius: 9px;
+  box-shadow: 0 12px 28px rgba(14, 40, 65, 0.18);
+  max-height: 230px;
+  overflow-y: auto;
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 500;
+}
+.ss-combo-meta{
+  position: sticky;
+  top: 0;
+  background: #ece3cc;
+  color: #4f5d6c;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ss-combo-opt{
+  padding: 8px 11px;
+  font-size: 13px;
+  color: var(--ink-navy);
+  border-bottom: 1px solid #f0e8d5;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.ss-combo-opt:last-child{
+  border-bottom: none;
+}
+.ss-combo-opt:hover,
+.ss-combo-opt.active{
+  background: #eaf1f7;
+}
+.ss-combo-opt.selected{
+  background: #e7f6ee;
+  color: #0e5234;
+  font-weight: 700;
+}
+.ss-combo-opt.other-opt{
+  background: #fff6dc;
+  color: #6b4e06;
+  font-weight: 700;
+  border-top: 1px dashed #c89a2a;
+}
+.ss-combo-sub{
+  font-size: 11px;
+  color: var(--slate-soft);
+  white-space: nowrap;
+}
+.ss-combo-opt mark{
+  background: #ffe07d;
+  color: var(--ink-navy);
+  font-weight: 800;
+  padding: 0 1px;
+  border-radius: 2px;
+}
+.ss-combo-empty{
+  padding: 12px;
+  font-size: 12.5px;
+  color: var(--slate-soft);
+  text-align: center;
+}

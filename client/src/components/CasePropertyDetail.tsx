@@ -8,6 +8,7 @@ import type {
 import { MovementForm, type MovementFormData } from './MovementForm';
 import { CameraCaptureModal } from './CameraCaptureModal';
 import { SplitModal } from './SplitModal';
+import { SearchableSelect } from './SearchableSelect';
 import {
   classifyNdps, type NdpsClass,
 } from '../categories';
@@ -1509,37 +1510,37 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                         <div className="rc-group-title">Item Details</div>
                         <div className="rc-grid">
                       <label>Category of Item
-                        <select
+                        <SearchableSelect
                           value={edCatId}
-                          onChange={e => {
-                            const id = e.target.value;
+                          onChange={id => {
                             setEdCatId(id);
                             setEdSubType('');
                             setEdCatValues({});
                             const c = findCatById(categories, id);
                             if (c?.sectionLetter) setEdSection(c.sectionLetter);
                           }}
-                        >
-                          <option value="">— select category —</option>
-                          {(categories || []).filter(c => c.active).map(c => (
-                            <option key={c.id} value={c.id}>{c.label}</option>
-                          ))}
-                        </select>
+                          options={(categories || []).filter(c => c.active).map(c => ({ value: c.id, label: c.label }))}
+                          placeholder="— select category —"
+                        />
                       </label>
 
                       <label>Location
-                        <select value={edSection} onChange={e => setEdSection(e.target.value)} required>
-                          <option value="">— pick a section —</option>
-                          {sections.map(s => (
-                            <option key={s.letter} value={s.letter}>{s.letter} — {s.name}</option>
-                          ))}
-                        </select>
+                        <SearchableSelect
+                          value={edSection}
+                          onChange={setEdSection}
+                          options={sections.map(s => ({ value: s.letter, label: `${s.letter} — ${s.name}` }))}
+                          placeholder="— pick a section —"
+                          required
+                        />
                       </label>
 
                       <label>Status
-                        <select value={edStatus} onChange={e => { const v = e.target.value as CaseStatus; setEdStatus(v); setEdMoveToMalkhana(v === 'In Malkhana'); }}>
-                          {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-                        </select>
+                        <SearchableSelect
+                          value={edStatus}
+                          onChange={val => { const v = val as CaseStatus; setEdStatus(v); setEdMoveToMalkhana(v === 'In Malkhana'); }}
+                          options={STATUS_OPTIONS.map(s => ({ value: s, label: s }))}
+                          placeholder="— select status —"
+                        />
                       </label>
 
                       {/* Sub-type (Type) — for categories that have one.
@@ -1566,10 +1567,12 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                           </div>
                         ) : (
                           <label>{cat.subTypeLabel || 'Type'}
-                            <select value={edSubType} onChange={e => setEdSubType(e.target.value)}>
-                              <option value="">— select —</option>
-                              {cat.subTypes.map(t => <option key={t} value={t}>{t}</option>)}
-                            </select>
+                            <SearchableSelect
+                              value={edSubType}
+                              onChange={setEdSubType}
+                              options={cat.subTypes.map(t => ({ value: t, label: t }))}
+                              placeholder="— select —"
+                            />
                           </label>
                         )
                       )}
@@ -1581,10 +1584,12 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                         <label key={f.key}>
                           {f.label}{f.unit ? ` (${f.unit})` : ''}
                           {f.type === 'select' ? (
-                            <select value={edCatValues[f.key] || ''} onChange={e => setCatVal(f.key, e.target.value)}>
-                              <option value="">— select —</option>
-                              {(f.options || []).map(o => <option key={o} value={o}>{o}</option>)}
-                            </select>
+                            <SearchableSelect
+                              value={edCatValues[f.key] || ''}
+                              onChange={val => setCatVal(f.key, val)}
+                              options={(f.options || []).map(o => ({ value: o, label: o }))}
+                              placeholder="— select —"
+                            />
                           ) : f.type === 'number' ? (
                             <input type="number" value={edCatValues[f.key] || ''} placeholder={f.placeholder} onChange={e => setCatVal(f.key, e.target.value)} />
                           ) : f.type === 'date' ? (

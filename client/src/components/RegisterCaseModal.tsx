@@ -3,6 +3,7 @@ import { api } from '../api';
 import type { RackItem, BnsSection, User, FirMaster, CategoryOfItem, CategoryFieldDef } from '../types';
 import { classifyNdps, getCategory, ITEM_CATEGORIES, type CategoryField } from '../categories';
 import { CameraCaptureModal } from './CameraCaptureModal';
+import { SearchableSelect } from './SearchableSelect';
 import {
   ACTS, LEGAL_SECTIONS, searchLegalSections, lsKey, lsDisplay,
   type LegalSection,
@@ -552,7 +553,14 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
     const v = it.catValues[f.key] ?? '';
     const set = (val: string) => patchItem(localId, { catValues: { ...it.catValues, [f.key]: val } });
     if (f.type === 'select') {
-      return (<select value={v} onChange={e => set(e.target.value)}><option value="">— select —</option>{(f.options || []).map(o => <option key={o} value={o}>{o}</option>)}</select>);
+      return (
+        <SearchableSelect
+          value={v}
+          onChange={set}
+          options={(f.options || []).map(o => ({ value: o, label: o }))}
+          placeholder="— select —"
+        />
+      );
     }
     if (f.type === 'number') return <input type="number" value={v} placeholder={f.placeholder} onChange={e => set(e.target.value)} />;
     if (f.type === 'date') return <input type="date" value={v} onChange={e => set(e.target.value)} />;
@@ -1148,19 +1156,23 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                       </div>
                       <div className={`rc-grid item-grid${cat?.id === 'arms' ? ' arms-grid' : ''}`}>
                         <label>Category of Item
-                          <select value={it.categoryId} onChange={e => {
-                            const c = getCat(categories, e.target.value);
-                            patchItem(it.localId, { categoryId: e.target.value, subType: '', sectionLetter: c?.sectionLetter || it.sectionLetter, catValues: {} });
-                          }} >
-                            <option value="">— select category —</option>
-                            {categories?.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
-                          </select>
+                          <SearchableSelect
+                            value={it.categoryId}
+                            onChange={val => {
+                              const c = getCat(categories, val);
+                              patchItem(it.localId, { categoryId: val, subType: '', sectionLetter: c?.sectionLetter || it.sectionLetter, catValues: {} });
+                            }}
+                            options={(categories || []).map(c => ({ value: c.id, label: c.label }))}
+                            placeholder="— select category —"
+                          />
                         </label>
                         <label>Location
-                          <select value={it.sectionLetter} onChange={e => patchItem(it.localId, { sectionLetter: e.target.value })}>
-                            <option value="">— select location —</option>
-                            {racks.map(r => <option key={r.letter} value={r.letter}>Part {r.letter} — {r.name}</option>)}
-                          </select>
+                          <SearchableSelect
+                            value={it.sectionLetter}
+                            onChange={val => patchItem(it.localId, { sectionLetter: val })}
+                            options={racks.map(r => ({ value: r.letter, label: `Part ${r.letter} — ${r.name}` }))}
+                            placeholder="— select location —"
+                          />
                         </label>
                         {isOtherMalkhanaSection(it.sectionLetter) && (() => {
                           const curVal = it.otherMalkhanaStation || '';
@@ -1169,10 +1181,9 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                           return (
                             <>
                               <label>Malkhana / Police Station Name
-                                <select
+                                <SearchableSelect
                                   value={selVal}
-                                  onChange={e => {
-                                    const v = e.target.value;
+                                  onChange={v => {
                                     if (v === '__OTHER__') {
                                       setOtherPickMap(m => ({ ...m, [it.localId]: true }));
                                       if (hrmsStations.includes(curVal)) {
@@ -1183,11 +1194,12 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                                       patchItem(it.localId, { otherMalkhanaStation: v });
                                     }
                                   }}
-                                >
-                                  <option value="">— select police station —</option>
-                                  {hrmsStations.map(st => <option key={st} value={st}>{st}</option>)}
-                                  <option value="__OTHER__">Other (Type manually…)</option>
-                                </select>
+                                  options={hrmsStations.map(st => ({ value: st, label: st }))}
+                                  placeholder="— select police station —"
+                                  allowOther
+                                  otherValue="__OTHER__"
+                                  otherLabel="Other (Type manually…)"
+                                />
                               </label>
                               {isManual && (
                                 <label className="other-station-box">Enter Other Police Station / Malkhana Name *

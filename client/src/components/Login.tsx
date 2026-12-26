@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../api';
+import { SearchableSelect } from './SearchableSelect';
 import type { User } from '../types';
 
 interface Props {
@@ -581,17 +582,16 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
 
               <div className="login-quick-box">
                 <div className="login-quick-controls">
-                  <select
+                  <SearchableSelect
                     className="login-station-select"
                     value={stationFilter}
-                    onChange={e => setStationFilter(e.target.value)}
-                    aria-label="Filter by police station"
-                  >
-                    <option value="ALL">All police stations</option>
-                    {stations.map(st => (
-                      <option key={st} value={st}>{st}</option>
-                    ))}
-                  </select>
+                    onChange={val => setStationFilter(val || 'ALL')}
+                    options={[
+                      { value: 'ALL', label: 'All police stations' },
+                      ...stations.map(st => ({ value: st, label: st })),
+                    ]}
+                    placeholder="All police stations"
+                  />
                   <input
                     type="search"
                     className="login-quick-search"

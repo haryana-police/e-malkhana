@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { SearchableSelect } from './SearchableSelect';
 import type { CaseRow, CaseStatus, MovementLogRow, MovementType } from '../types';
 
 // ============================================================================
@@ -66,6 +67,8 @@ function readFileAsDataUrl(f: File): Promise<string> {
   });
 }
 
+const OTHER_STATION_VAL = '__OTHER__';
+
 export function MovementForm(props: Props) {
   const {
     caseRow, fromLocation, submitLabel = 'Record movement',
@@ -76,6 +79,9 @@ export function MovementForm(props: Props) {
   const [types, setTypes] = useState<MovementType[]>([]);
   const [typeStatuses, setTypeStatuses] = useState<string[]>([]);
   const [locSuggestions, setLocSuggestions] = useState<string[]>([]);
+  const [hrmsStations, setHrmsStations] = useState<string[]>([]);
+  const [stationPick, setStationPick] = useState<string>('');
+  const [otherStation, setOtherStation] = useState<string>('');
 
   const [toStatus, setToStatus]           = useState<string>(initialStatus || '');
   const [toLocation, setToLocation]       = useState<string>(initialToLocation || '');
@@ -107,6 +113,32 @@ export function MovementForm(props: Props) {
     })();
     return () => { alive = false; };
   }, []);
+
+  // Load HRMS police station names for Transfer destination dropdown.
+  useEffect(() => {
+    let alive = true;
+    api.hrmsStations()
+      .then(list => {
+        if (!alive) return;
+        setHrmsStations(Array.isArray(list) ? list : []);
+      })
+      .catch(() => { if (alive) setHrmsStations([]); });
+    return () => { alive = false; };
+  }, []);
+
+  // Sync Transfer dropdown state if editing an existing Transfer location.
+  useEffect(() => {
+    if (toStatus !== 'Transfer') return;
+    const cur = (toLocation || '').trim();
+    if (!cur) return;
+    if (hrmsStations.includes(cur)) {
+      setStationPick(cur);
+      setOtherStation('');
+    } else if (!stationPick) {
+      setStationPick(OTHER_STATION_VAL);
+      setOtherStation(cur);
+    }
+  }, [toStatus, hrmsStations]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // When the selected status changes, auto-fill To location + Purpose from
   // the Movement Type's defaults (unless the user already overrode them).
@@ -143,10 +175,14 @@ export function MovementForm(props: Props) {
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (requireStatus && !toStatus) return;
+    const finalLocation = toStatus === 'Transfer'
+      ? (stationPick === OTHER_STATION_VAL ? otherStation.trim() : stationPick.trim())
+      : (toLocation || '');
+    if (toStatus === 'Transfer' && !finalLocation) return;
     onSubmit({
       fromLocation,
       toStatus,
-      toLocation: toLocation || '',
+      toLocation: finalLocation,
       movedBy: movedBy || 'Moharrir',
       purpose: purpose || '',
       docRef: attached?.url || docRef,
@@ -164,35 +200,79 @@ export function MovementForm(props: Props) {
             style={{ background: '#f3f1ea', color: '#5a6678' }} />
         </label>
 
-        {/* MOVE TO STATUS — Movement Types vocabulary */}
+        {/* MOVE TO STATUS — Movement Types vocabulary (word-prefix searchable) */}
         <label className="full">
           Move to status
-          <select
+          <SearchableSelect
             value={toStatus}
-            onChange={e => applyStatusDefaults(e.target.value)}
+            onChange={applyStatusDefaults}
+            options={typeStatuses.map(s => ({ value: s, label: s }))}
+            placeholder="— pick a status / movement type —"
             required={requireStatus}
             disabled={busy}
-          >
-            <option value="">— pick a status / movement type —</option>
-            {typeStatuses.map(s => <option key={s} value={s}>{s}</option>)}
-          </select>
+          />
         </label>
 
-        {/* TO LOCATION */}
-        <label>
-          To location
-          <input
-            list="mv-loc-suggestions"
-            value={toLocation}
-            onChange={e => setToLocation(e.target.value)}
-            placeholder="Destination (from Movement Types)"
-            required
-            disabled={busy}
-          />
-          <datalist id="mv-loc-suggestions">
-            {locSuggestions.map((l, i) => <option key={i} value={l} />)}
-          </datalist>
-        </label>
+        {/* TO LOCATION — selectable HRMS police station dropdown (word-prefix searchable) when Transfer */}
+        {toStatus === 'Transfer' ? (
+          <>
+            <label>
+              Destination Police Station
+              <SearchableSelect
+                value={stationPick}
+                onChange={val => {
+                  setStationPick(val);
+                  if (val === OTHER_STATION_VAL) {
+                    setToLocation(otherStation.trim());
+                  } else {
+                    setOtherStation('');
+                    setToLocation(val);
+                  }
+                }}
+                options={hrmsStations.map(st => ({ value: st, label: st }))}
+                placeholder="— select police station —"
+                allowOther
+                otherValue={OTHER_STATION_VAL}
+                otherLabel="Other (Type manually…)"
+                required
+                disabled={busy}
+              />
+            </label>
+            {stationPick === OTHER_STATION_VAL && (
+              <div className="full other-station-box">
+                <label style={{ margin: 0 }}>
+                  Enter Other Police Station / Malkhana Name *
+                  <input
+                    value={otherStation}
+                    onChange={e => {
+                      setOtherStation(e.target.value);
+                      setToLocation(e.target.value);
+                    }}
+                    placeholder="e.g. PS Sector-5, Panchkula / Crime Branch Karnal"
+                    required
+                    disabled={busy}
+                    autoFocus
+                  />
+                </label>
+              </div>
+            )}
+          </>
+        ) : (
+          <label>
+            To location
+            <input
+              list="mv-loc-suggestions"
+              value={toLocation}
+              onChange={e => setToLocation(e.target.value)}
+              placeholder="Destination (from Movement Types)"
+              required
+              disabled={busy}
+            />
+            <datalist id="mv-loc-suggestions">
+              {locSuggestions.map((l, i) => <option key={i} value={l} />)}
+            </datalist>
+          </label>
+        )}
 
         {/* MOVED BY */}
         <label>
