@@ -45,7 +45,7 @@ import {
 } from './cmsLink.js';
 import {
   authenticate as hrmsAuthenticate, cachedUser as hrmsCachedUser,
-  status as hrmsStatus, unitOfficers as hrmsUnitOfficers, scopeLabel as hrmsScopeLabel,
+  status as hrmsStatus, unitOfficers as hrmsUnitOfficers, listStations as hrmsListStations, scopeLabel as hrmsScopeLabel,
 } from './hrmsLink.js';
 import { lookupOfficerForOtp as hrmsLookupOfficerForOtp } from './hrmsLink.js';
 import { isOtpLoginEnabled, startOtpChallenge, verifyOtpChallenge, OTP_TTL_MINUTES } from './otp.js';
@@ -1017,7 +1017,7 @@ async function createOneCase(req, body) {
     itemType:   itemTypeName || body.itemType || '',
     itemSub:    body.itemSub || '',
     section:    section ? `PART ${section.letter}` : '',
-    status:     body.status || 'In Malkhana',
+    status:     body.status || (cleanFir ? 'In Malkhana' : 'Seized'),
     seizingOfficer: body.seizingOfficer,
     itemId,
     imageUrl:   body.photo || undefined,
@@ -1084,7 +1084,7 @@ app.post('/api/cases/batch', async (req, res, next) => {
         legalSections: it.legalSections || c.legalSections || [],
         description: it.description || '',
         photo: it.photo || undefined,
-        status: it.status || c.status || 'In Malkhana',
+        status: it.status || c.status || (firNo ? 'In Malkhana' : 'Seized'),
       });
       // 3) Write the case_property (common + per-item specific + seal block).
       const common = {
@@ -1096,7 +1096,7 @@ app.post('/api/cases/batch', async (req, res, next) => {
         physicalStorage: it.physicalStorage ?? c.physicalStorage,
         photoUrl: (it.photo ? (await apiUploadInline(it.photo)) : undefined) || c.photoUrl,
         remarks: it.remarks ?? c.remarks,
-        status: it.status || c.status || 'In Malkhana',
+        status: it.status || c.status || (firNo ? 'In Malkhana' : 'Seized'),
         dateOfReceipt: it.dateOfReceipt ?? c.dateOfReceipt,
         receivedBy: it.receivedBy ?? c.receivedBy,
         malkhanaLocation: it.malkhanaLocation ?? c.malkhanaLocation,
@@ -2887,6 +2887,13 @@ app.get('/api/hrms/officers', async (req, res, next) => {
   try {
     const unit = String(req.query.unit || '').trim();
     res.json(await hrmsUnitOfficers(unit));
+  } catch (e) { next(e); }
+});
+
+// GET /api/hrms/stations -> Panipat police stations for Transfer / Other Malkhana dropdowns
+app.get('/api/hrms/stations', async (_req, res, next) => {
+  try {
+    res.json(await hrmsListStations());
   } catch (e) { next(e); }
 });
 

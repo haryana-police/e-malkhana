@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, Link } from 'react-router-dom';
-import { api } from '../api';
+import { api, getCurrentMmStation } from '../api';
 import type {
   CaseRow, CasePropertyData, FirMaster, CategoryOfItem, CaseStatus, MovementLogRow, Split,
 } from '../types';
@@ -255,6 +255,95 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
   const [edCatValues, setEdCatValues] = useState<Record<string, string>>({});
   const [edSection, setEdSection] = useState('');
   const [edStatus, setEdStatus] = useState<CaseStatus>('Seized');
+  const [edMoveToMalkhana, setEdMoveToMalkhana] = useState(false);
+
+  // CMS typeahead state for Edit modal (FIR/DD No. & Actual Seizure DD No.)
+  const [edFirHits, setEdFirHits] = useState<FirMaster[]>([]);
+  const [edFirOpen, setEdFirOpen] = useState(false);
+  const [edFirLoading, setEdFirLoading] = useState(false);
+  const edFirBoxRef = useRef<HTMLDivElement>(null);
+
+  const [edGdHits, setEdGdHits] = useState<FirMaster[]>([]);
+  const [edGdOpen, setEdGdOpen] = useState(false);
+  const [edGdLoading, setEdGdLoading] = useState(false);
+  const edGdBoxRef = useRef<HTMLDivElement>(null);
+
+  const [edPreviewRec, setEdPreviewRec] = useState<{ rec: FirMaster; target: 'main' | 'seizure' } | null>(null);
+
+  const edStation = (caseRow as any)?.ownerStation || getCurrentMmStation() || '';
+
+  function toIsoDateStr(raw?: string | null): string {
+    const s = String(raw || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const m = s.match(/^(\d{2})[-/](\d{2})[-/](\d{4})/);
+    return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+  }
+
+  useEffect(() => {
+    if (!showEdit || !edFirOpen) return;
+    let cancelled = false;
+    setEdFirLoading(true);
+    const t = setTimeout(() => {
+      api.searchFirMaster(edFirNo.trim(), 12, edStation, edRecordType)
+        .then(rows => { if (!cancelled) setEdFirHits(rows); })
+        .catch(() => { if (!cancelled) setEdFirHits([]); })
+        .finally(() => { if (!cancelled) setEdFirLoading(false); });
+    }, 180);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [showEdit, edFirNo, edFirOpen, edRecordType, edStation]);
+
+  useEffect(() => {
+    if (!showEdit || !edGdOpen) return;
+    let cancelled = false;
+    setEdGdLoading(true);
+    const t = setTimeout(() => {
+      api.searchFirMaster(edActualSeizureDdNo.trim(), 12, edStation, 'DD')
+        .then(rows => { if (!cancelled) setEdGdHits(rows); })
+        .catch(() => { if (!cancelled) setEdGdHits([]); })
+        .finally(() => { if (!cancelled) setEdGdLoading(false); });
+    }, 180);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [showEdit, edActualSeizureDdNo, edGdOpen, edStation]);
+
+  useEffect(() => {
+    if (!edFirOpen && !edGdOpen) return;
+    const onDoc = (ev: MouseEvent) => {
+      if (edFirOpen && edFirBoxRef.current && !edFirBoxRef.current.contains(ev.target as Node)) setEdFirOpen(false);
+      if (edGdOpen && edGdBoxRef.current && !edGdBoxRef.current.contains(ev.target as Node)) setEdGdOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, [edFirOpen, edGdOpen]);
+
+  function selectEdFir(f: FirMaster) {
+    setEdFirNo(f.firNo);
+    const nextType = f.recordType || edRecordType;
+    setEdRecordType(nextType);
+    const iso = toIsoDateStr(f.firDate || f.ddDate);
+    if (iso) {
+      setEdFirDate(iso);
+      if (nextType === 'DD') setEdDdDate(iso);
+    }
+    if (f.usSections) setEdUs(f.usSections);
+    if (nextType === 'FIR' && f.io) setEdSeizingOfficer(f.io);
+    setEdFirOpen(false);
+    setEdFirHits([]);
+  }
+
+  function selectEdGd(g: FirMaster) {
+    setEdActualSeizureDdNo(g.firNo);
+    const iso = toIsoDateStr(g.ddDate || g.firDate);
+    if (iso) setEdActualSeizureDate(iso);
+    if (g.linkedFirNo) {
+      setEdRecordType('FIR');
+      setEdFirNo(g.linkedFirNo);
+      const isoFir = toIsoDateStr(g.linkedFirDate || g.firDate);
+      if (isoFir) setEdFirDate(isoFir);
+      if (g.io && !edSeizingOfficer.trim()) setEdSeizingOfficer(g.io);
+    }
+    setEdGdOpen(false);
+    setEdGdHits([]);
+  }
   const [edRemarks, setEdRemarks] = useState('');
   // Common seal block — editable in Edit (mirrors RegisterCaseModal's Step 2
   // for the generic categories). Initialised from caseProperty.
@@ -439,6 +528,9 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
     setEdCatValues(cv);
     setEdSection(caseRow.section?.replace('PART ', '') || '');
     setEdStatus(caseRow.status || 'Seized');
+    setEdMoveToMalkhana(false);
+    setEdFirOpen(false); setEdFirHits([]);
+    setEdGdOpen(false); setEdGdHits([]);
     setEdRemarks(caseProperty?.remarks || caseRow.description || '');
     // Common seal block + quantity — hydrate from the case_property row.
     setEdPlaceOfSeizure(caseProperty?.placeOfSeizure || '');
@@ -923,46 +1015,45 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
               Every section (Step 1 + Step 2 + Movement + Photo) lives
               inside ONE A4 sheet so nothing scrolls off the screen.
               ============================================================ */}
-          <div className="case-a4-sheet">
+          <div className="case-a4-sheet cpd-reg-sheet">
 
-            {/* Title + status stamp (same as print head) */}
-            <div className="case-a4-head">
-              <div>
-                <div className="case-a4-id">{c.firNo && c.firNo !== 'FIR' && c.firNo !== 'DD' && !c.firNo.startsWith('MK-') ? c.firNo : (c.itemId || c.id)}</div>
-                <h1 className="case-a4-title">{c.itemType}</h1>
-                {c.itemSub && <div className="case-a4-sub">{c.itemSub}</div>}
+            {/* Title + status stamp + docked QR code (Option C Register Sheet) */}
+            <div className="cpd-reg-head">
+              <div className="cpd-reg-head-left">
+                <div className="cpd-reg-id">
+                  {c.firNo && c.firNo !== 'FIR' && c.firNo !== 'DD' && !c.firNo.startsWith('MK-') ? c.firNo : (c.itemId || c.id)}
+                  {c.itemId && c.firNo && c.firNo !== 'FIR' && c.firNo !== 'DD' && !c.firNo.startsWith('MK-') && (
+                    <span className="cpd-reg-dot"> · {c.itemId}</span>
+                  )}
+                </div>
+                <h1 className="cpd-reg-title">{c.itemType}</h1>
+                {c.itemSub && <div className="cpd-reg-sub">{c.itemSub}</div>}
               </div>
-              <span className={`case-a4-stamp ${STATUS_TONE[c.status] || ''}`}>{c.status}</span>
-            </div>
-
-            {/* STEP 1 — title + QR top-right, fields below */}
-            <div className="case-a4-card">
-              <div className="case-a4-step1-head">
-                <h3>Step 1 of 2 — {isDD ? 'DD' : 'FIR'} &amp; Receipt</h3>
-                <div className="case-a4-qr">
+              <div className="cpd-reg-head-right">
+                <span className={`case-a4-stamp ${STATUS_TONE[c.status] || ''}`}>{c.status}</span>
+                <div className="cpd-reg-qr">
                   {qrUrl
-                    ? <img src={qrUrl} alt={`Encrypted QR for ${c.id}`} className="case-a4-qr-img" />
-                    : <div className="case-a4-qr-placeholder">No QR</div>}
-                  {qrMask && <div className="case-a4-qr-mask">{qrMask}</div>}
+                    ? <img src={qrUrl} alt={`Encrypted QR for ${c.id}`} className="cpd-reg-qr-img" title={qrMask || 'Encrypted QR'} />
+                    : <div className="cpd-reg-qr-ph">No QR</div>}
                 </div>
               </div>
-              <div className="case-a4-grid">
-                <div><span className="k">Record Type</span><span className="v">{isDD ? 'DD (Daily Diary)' : 'FIR'}</span></div>
-                <div><span className="k">FIR / DD No.</span><span className="v mono">{c.firNo && c.firNo !== 'FIR' && c.firNo !== 'DD' && !c.firNo.startsWith('MK-') ? c.firNo : '—'}</span></div>
-                <div><span className="k">{isDD ? 'DD Date' : 'FIR Date'}</span><span className="v mono">{fmtDate(c.firDate)}</span></div>
-                <div className="full"><span className="k">Section (U/S Legal Section)</span><span className="v mono">{detailUsText(c)}</span></div>
-                <div><span className="k">Received By (Malkhana Moharrir)</span><span className="v">{cp?.receivedBy || c.receivedBy || '—'}</span></div>
-                <div><span className="k">Seized Time</span><span className="v mono">{cp?.seizedTime || '—'}</span></div>
-                <div><span className="k">Seizing Officer</span><span className="v">{c.seizingOfficer || '—'}</span></div>
-              </div>
             </div>
 
-            {/* STEP 2 */}
-            <div className="case-a4-card">
-              <h3>Step 2 of 2 — Seized Item Details</h3>
-              <div className="case-a4-grid">
-                <div><span className="k">Category of Item</span><span className="v">{c.itemType}</span></div>
-                <div>
+            {/* FIR / DD & Receipt Details — tight 4-column register grid */}
+            <div className="cpd-reg-section">
+              <div className="cpd-reg-sec-head">
+                <h3>{isDD ? 'DD' : 'FIR'} &amp; Receipt Details</h3>
+                {qrMask && <span className="cpd-reg-qr-hint">{qrMask}</span>}
+              </div>
+              <div className="cpd-reg-grid">
+                <div className="cpd-reg-cell"><span className="k">Record Type</span><span className="v">{isDD ? 'DD (Daily Diary)' : 'FIR'}</span></div>
+                <div className="cpd-reg-cell"><span className="k">FIR / DD No.</span><span className="v mono">{c.firNo && c.firNo !== 'FIR' && c.firNo !== 'DD' && !c.firNo.startsWith('MK-') ? c.firNo : '—'}</span></div>
+                <div className="cpd-reg-cell"><span className="k">{isDD ? 'DD Date' : 'FIR Date'}</span><span className="v mono">{fmtDate(c.firDate)}</span></div>
+                <div className="cpd-reg-cell"><span className="k">Section (U/S Legal Section)</span><span className="v mono">{detailUsText(c)}</span></div>
+                <div className="cpd-reg-cell"><span className="k">Received By (Malkhana Moharrir)</span><span className="v">{cp?.receivedBy || c.receivedBy || '—'}</span></div>
+                <div className="cpd-reg-cell"><span className="k">Seizing Officer</span><span className="v">{c.seizingOfficer || '—'}</span></div>
+                <div className="cpd-reg-cell"><span className="k">Seized Time</span><span className="v mono">{cp?.seizedTime || '—'}</span></div>
+                <div className="cpd-reg-cell">
                   <span className="k">Location</span>
                   <span className="v">
                     {c.sectionName
@@ -972,11 +1063,17 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                         : '—'}
                   </span>
                 </div>
-                <div><span className="k">Quantity</span><span className="v">{cp?.quantity || c.quantity || c.itemSub || '—'}</span></div>
-                {/* NDPS Quantity Class — read-only badge for Narcotics articles.
-                    Derived from the saved Narcotic Type + Quantity Seized via the
-                    official NDPS table; falls back to a manual override stored in
-                    the `quantity_class` field. */}
+              </div>
+            </div>
+
+            {/* Seized Item Details — tight register grid (no extra fields added) */}
+            <div className="cpd-reg-section">
+              <div className="cpd-reg-sec-head">
+                <h3>Seized Item Details</h3>
+              </div>
+              <div className="cpd-reg-grid">
+                <div className="cpd-reg-cell"><span className="k">Category of Item</span><span className="v">{c.itemType}</span></div>
+                <div className="cpd-reg-cell"><span className="k">Quantity</span><span className="v">{cp?.quantity || c.quantity || c.itemSub || '—'}</span></div>
                 {(() => {
                   const cpFields = (cp?.fields || []).map(f => ({ key: f.key, value: f.value }));
                   const fMapD = new Map(cpFields.map(f => [f.key, f.value]));
@@ -986,13 +1083,13 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                   if (cls === 'Unknown') return null;
                   const tone = cls === 'Small' ? 'small' : cls === 'Intermediate' ? 'inter' : 'comm';
                   return (
-                    <div className="full">
+                    <div className="cpd-reg-cell">
                       <span className="k">NDPS Quantity Class</span>
                       <span className={`ndps-class ndps-${tone} ndps-detail`}>{cls} Quantity</span>
                     </div>
                   );
                 })()}
-                <div className="full"><span className="k">Item Description</span><span className="v">{cp?.remarks || c.description || '—'}</span></div>
+                <div className="cpd-reg-cell cpd-reg-span2"><span className="k">Item Description</span><span className="v">{cp?.remarks || c.description || '—'}</span></div>
               </div>
             </div>
 
@@ -1210,16 +1307,65 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                   </div>
 
                   <label>FIR / DD No.
-                    <input
-                      value={edFirNo}
-                      onChange={e => setEdFirNo(e.target.value)}
-                      placeholder="Leave blank if not yet known"
-                      className="ro-val mono"
-                    />
+                    <div className="fir-typeahead" ref={edFirBoxRef}>
+                      <input
+                        value={edFirNo}
+                        onChange={e => { setEdFirNo(e.target.value); setEdFirOpen(true); }}
+                        onFocus={() => setEdFirOpen(true)}
+                        placeholder={edRecordType === 'DD' ? 'Search CMS DD No.' : 'Search CMS FIR No.'}
+                        autoComplete="off"
+                        className="ro-val mono"
+                      />
+                      {edFirOpen && (
+                        <div className="fir-hits cms-dd-list" role="listbox">
+                          {edFirLoading && edFirHits.length === 0 && <div className="fir-empty">Searching CMS…</div>}
+                          {!edFirLoading && edFirHits.length === 0 && <div className="fir-empty">No matching CMS {edRecordType} found</div>}
+                          {edFirHits.map(f => (
+                            <div
+                              key={`${f.source || 'DB'}-${f.firNo}`}
+                              role="option"
+                              className="cms-dd-row"
+                              onMouseDown={ev => { ev.preventDefault(); selectEdFir(f); }}
+                            >
+                              <span className="cms-dd-no">{f.firNo}</span>
+                              <span className="cms-dd-ps" title={f.policeStation || ''}>{f.policeStation || '—'}</span>
+                              {(f.firDate || f.ddDate) && <span className="cms-dd-date">{fmtDate(f.firDate || f.ddDate)}</span>}
+                              {f.source === 'CMS' && <span className="cms-dd-badge">CMS</span>}
+                              <button
+                                type="button"
+                                className="cms-dd-eye"
+                                onMouseDown={ev => { ev.preventDefault(); ev.stopPropagation(); setEdPreviewRec({ rec: f, target: 'main' }); }}
+                                title="Preview"
+                                aria-label={`Preview ${f.firNo}`}
+                              >
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                                  <circle cx="12" cy="12" r="3" />
+                                </svg>
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </label>
                   <label>{edRecordType === 'DD' ? 'DD Date' : 'FIR Date'}
                     <input type="date" value={edFirDate} onChange={e => setEdFirDate(e.target.value)} max={today} />
                   </label>
+                  {caseRow.status === 'Seized' && edFirNo.trim() !== '' && (
+                    <label className="cpd-move-malkhana-opt full">
+                      <input
+                        type="checkbox"
+                        checked={edMoveToMalkhana}
+                        onChange={e => {
+                          const checked = e.target.checked;
+                          setEdMoveToMalkhana(checked);
+                          setEdStatus(checked ? 'In Malkhana' : 'Seized');
+                        }}
+                      />
+                      <span>Move status from <b>Seized</b> → <b>In Malkhana</b></span>
+                    </label>
+                  )}
 
                   {/* DD-extras block — same columns as RegisterCaseModal Step 1,
                       shown only when Record Type is DD (mirrors registration). */}
@@ -1268,12 +1414,47 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                 <div className="rc-group-title">Actual Seizure</div>
                 <div className="rc-grid">
                   <label>DD No. (Seizure)
-                    <input
-                      value={edActualSeizureDdNo}
-                      onChange={e => setEdActualSeizureDdNo(e.target.value)}
-                      placeholder="e.g. DD 12/2026"
-                      className="mono"
-                    />
+                    <div className="fir-typeahead" ref={edGdBoxRef}>
+                      <input
+                        value={edActualSeizureDdNo}
+                        onChange={e => { setEdActualSeizureDdNo(e.target.value); setEdGdOpen(true); }}
+                        onFocus={() => setEdGdOpen(true)}
+                        placeholder="Search CMS DD No."
+                        autoComplete="off"
+                        className="mono"
+                      />
+                      {edGdOpen && (
+                        <div className="fir-hits cms-dd-list" role="listbox">
+                          {edGdLoading && edGdHits.length === 0 && <div className="fir-empty">Searching CMS…</div>}
+                          {!edGdLoading && edGdHits.length === 0 && <div className="fir-empty">No matching CMS DD found</div>}
+                          {edGdHits.map(g => (
+                            <div
+                              key={`${g.source || 'DB'}-${g.firNo}`}
+                              role="option"
+                              className="cms-dd-row"
+                              onMouseDown={ev => { ev.preventDefault(); selectEdGd(g); }}
+                            >
+                              <span className="cms-dd-no">{g.firNo}</span>
+                              <span className="cms-dd-ps" title={g.policeStation || ''}>{g.policeStation || g.subject || '—'}</span>
+                              {(g.ddDate || g.firDate) && <span className="cms-dd-date">{fmtDate(g.ddDate || g.firDate)}</span>}
+                              {g.source === 'CMS' && <span className="cms-dd-badge">CMS</span>}
+                              <button
+                                type="button"
+                                className="cms-dd-eye"
+                                onMouseDown={ev => { ev.preventDefault(); ev.stopPropagation(); setEdPreviewRec({ rec: g, target: 'seizure' }); }}
+                                title="Preview"
+                                aria-label={`Preview ${g.firNo}`}
+                              >
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                                  <circle cx="12" cy="12" r="3" />
+                                </svg>
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </label>
                   <label>Date
                     <input type="date" value={edActualSeizureDate} onChange={e => setEdActualSeizureDate(e.target.value)} max={today} />
@@ -1356,7 +1537,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                       </label>
 
                       <label>Status
-                        <select value={edStatus} onChange={e => setEdStatus(e.target.value as CaseStatus)}>
+                        <select value={edStatus} onChange={e => { const v = e.target.value as CaseStatus; setEdStatus(v); setEdMoveToMalkhana(v === 'In Malkhana'); }}>
                           {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
                         </select>
                       </label>
@@ -1570,6 +1751,110 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
         onClose={() => setEditCamOpen(false)}
         onCapture={onEditCamCapture}
       />
+
+      {/* CMS record preview modal — full facts (triggered by eye icon) */}
+      {edPreviewRec && (() => {
+        const rec = edPreviewRec.rec;
+        const isRecDd = rec.recordType === 'DD';
+        return createPortal(
+          <div className="cms-dd-preview-backdrop" onClick={e => { if (e.target === e.currentTarget) setEdPreviewRec(null); }}>
+            <div className="cms-dd-preview-card cms-dd-preview-full">
+              <div className="cms-dd-preview-head">
+                <div>
+                  <strong>Preview — {rec.firNo}</strong>
+                  <div style={{ fontSize: 11.5, color: 'var(--slate-soft)', marginTop: 2 }}>
+                    Verify this record from {rec.source === 'CMS' ? 'smart-CMS (read-only)' : 'e-Malkhana'} before selecting.
+                  </div>
+                </div>
+                <button type="button" className="tag-close" onClick={() => setEdPreviewRec(null)} aria-label="Close" style={{ position: 'static' }}>✕</button>
+              </div>
+              <div className="cms-dd-preview-body">
+                <div className="cms-dd-preview-grid">
+                  <b>Record No.</b><span>{rec.firNo}</span>
+                  <b>Type</b><span>{isRecDd ? 'DD / GD (Daily Diary)' : 'FIR'}</span>
+                  <b>Police Station</b><span>{rec.policeStation || '—'}</span>
+                  <b>Date / Time</b><span>{rec.firDate || rec.ddDate || '—'}{(rec.firTime || rec.gdTime) ? ` at ${rec.firTime || rec.gdTime}` : ''}</span>
+                  {rec.usSections && (<><b>U/S Sections</b><span>{rec.usSections}</span></>)}
+                  {rec.gdNumber && (<><b>GD No. / Date / Time</b><span>{rec.gdNumber}{rec.gdDate ? ` (${rec.gdDate}${rec.gdTime ? ` ${rec.gdTime}` : ''})` : ''}</span></>)}
+                  {rec.linkedFirNo && (<><b>Linked FIR</b><span>{rec.linkedFirNo}</span></>)}
+                  {rec.complainantName && (
+                    <><b>Complainant</b><span>
+                      {rec.complainantName}
+                      {rec.complainantFatherSpouse ? ` S/O / W/O ${rec.complainantFatherSpouse}` : ''}
+                      {rec.complainantMobile ? ` · ${rec.complainantMobile}` : ''}
+                    </span></>
+                  )}
+                  {rec.complainantAddress && (<><b>Address</b><span>{rec.complainantAddress}</span></>)}
+                  {(rec.incidentDateFrom || rec.incidentTimeFrom) && (
+                    <><b>Incident When</b><span>{[rec.incidentDateFrom, rec.incidentTimeFrom].filter(Boolean).join(' ')}</span></>
+                  )}
+                  {rec.incidentPlace && (
+                    <><b>Incident Place</b><span>{rec.incidentPlace}{rec.incidentLandmark ? ` (${rec.incidentLandmark})` : ''}</span></>
+                  )}
+                  {rec.io && (<><b>IO / Officer</b><span>{rec.io}</span></>)}
+                  {rec.natureOfDd && (<><b>Nature / Type</b><span>{rec.natureOfDd}</span></>)}
+                  {rec.reportingPerson && (<><b>Reported By / For</b><span>{rec.reportingPerson}</span></>)}
+                  {rec.cmsStatus && (<><b>Status</b><span>{rec.cmsStatus}</span></>)}
+                  {rec.district && (<><b>District</b><span>{rec.district}</span></>)}
+                  {rec.subject && (<><b>Subject</b><span>{rec.subject}</span></>)}
+                  {rec.totalPropertyEstimatedValue != null && String(rec.totalPropertyEstimatedValue).trim() !== '' && (
+                    <><b>Est. Property Value</b><span>₹{String(rec.totalPropertyEstimatedValue)}</span></>
+                  )}
+                  {rec.caseDiariesCount != null && rec.caseDiariesCount > 0 && (
+                    <><b>Case Diaries</b><span>{rec.caseDiariesCount} diary(ies)</span></>
+                  )}
+                </div>
+                {rec.accusedList && rec.accusedList.length > 0 && (
+                  <div className="cms-dd-preview-block">
+                    <b>Accused ({rec.accusedList.length})</b>
+                    <ul>
+                      {rec.accusedList.map((a, idx) => (
+                        <li key={idx}>{String(a.name || a.accusedName || a.fullName || JSON.stringify(a))}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {rec.propertiesList && rec.propertiesList.length > 0 && (
+                  <div className="cms-dd-preview-block">
+                    <b>Properties in CMS ({rec.propertiesList.length})</b>
+                    <ul>
+                      {rec.propertiesList.map((p, idx) => (
+                        <li key={idx}>
+                          {[p.category, p.propertyType, p.description || p.details, p.estimatedValue ? `₹${p.estimatedValue}` : '']
+                            .filter(Boolean).join(' · ') || JSON.stringify(p)}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {(rec.firContents || rec.narrative) && (
+                  <div className="cms-dd-preview-block">
+                    <b>{isRecDd ? 'GD / DD Narrative (Brief Facts)' : 'FIR Contents (Full Text)'}</b>
+                    <div className="cms-dd-preview-text">
+                      {isRecDd ? (rec.narrative || rec.firContents) : (rec.firContents || rec.narrative)}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="cms-dd-preview-foot">
+                <button type="button" className="btn ghost" onClick={() => setEdPreviewRec(null)}>Close</button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    if (edPreviewRec.target === 'main') selectEdFir(rec);
+                    else selectEdGd(rec);
+                    setEdPreviewRec(null);
+                  }}
+                >
+                  Use This Record
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        );
+      })()}
 
       {/* Delete confirm */}
       {showDelete && createPortal(

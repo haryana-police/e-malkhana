@@ -38,16 +38,33 @@ export function setCurrentMm(id: string, station: string = '') {
 export function getCurrentMm() { return resolveMmId(); }
 export function getCurrentMmStation() { return currentMmStation; }
 
-function resolveMmId(): string {
-  if (currentMmId && currentMmId !== 'anonymous') return currentMmId;
+function readStoredUser(): any | null {
   try {
     const raw = localStorage.getItem('emalkhana_user_v1');
     if (raw) {
-      const u = JSON.parse(raw);
-      if (u?.id) return String(u.id).toUpperCase();
+      const exp = Number(localStorage.getItem('emalkhana_session_expiry_v1') || '0');
+      if (!exp || Date.now() <= exp) return JSON.parse(raw);
     }
   } catch { /* ignore storage errors */ }
+  try {
+    const raw = sessionStorage.getItem('emalkhana_user_v1');
+    if (raw) return JSON.parse(raw);
+  } catch { /* ignore storage errors */ }
+  return null;
+}
+
+function resolveMmId(): string {
+  if (currentMmId && currentMmId !== 'anonymous') return currentMmId;
+  const u = readStoredUser();
+  if (u?.id) return String(u.id).toUpperCase();
   return currentMmId || 'anonymous';
+}
+
+function resolveMmStation(): string {
+  if (currentMmStation) return currentMmStation;
+  const u = readStoredUser();
+  if (u && (u.station || u.policeStation)) return String(u.station || u.policeStation).trim();
+  return currentMmStation || '';
 }
 
 // Cold-start retry: a fresh Vercel function instance can take 1-3s to
@@ -78,8 +95,9 @@ async function get<T>(path: string): Promise<T> {
   const MAX_RETRIES = 3;
   for (let attempt = 0; ; attempt++) {
     const mmId = resolveMmId();
+    const mmStation = resolveMmStation();
     const res = await fetch(`${base}${path}`, {
-      headers: { 'X-MM-Id': mmId, 'X-MM-Name': mmId, 'X-MM-Station': currentMmStation },
+      headers: { 'X-MM-Id': mmId, 'X-MM-Name': mmId, 'X-MM-Station': mmStation },
     });
     if (!res.ok) {
       const text = await res.text().catch(() => '');
@@ -111,9 +129,16 @@ export class ApiError extends Error {
 }
 
 async function send<T>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body: unknown): Promise<T> {
+  const mmId = resolveMmId();
+  const mmStation = resolveMmStation();
   const res = await fetch(`${base}${path}`, {
     method,
-    headers: { 'Content-Type': 'application/json', 'X-MM-Id': resolveMmId(), 'X-MM-Name': resolveMmId() },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-MM-Id': mmId,
+      'X-MM-Name': mmId,
+      'X-MM-Station': mmStation,
+    },
     // Only attach a body when there is one to send.  The previous
     // `method === 'DELETE' ? undefined : ...` short-circuit silently
     // stripped payloads from DELETE calls, which broke
@@ -310,6 +335,7 @@ export const api = {
   // ---- HRMS officer link (READ-ONLY) — MM + SHO only ----------------------
   hrmsStatus:     () => get<RegisterLinkStatus>('/hrms/status'),
   hrmsOfficers:   (unit: string) => get<{ upc: string; name: string; rank: string; role: string; station: string }[]>(`/hrms/officers?unit=${encodeURIComponent(unit)}`),
+  hrmsStations:   () => get<string[]>('/hrms/stations'),
 
   createCase:    (input: NewCaseInput)   => send<CaseRow>('POST',  '/cases', input),
   updateStatus:  (id: string, status: string) => send<CaseRow>('PATCH', `/cases/${encodeURIComponent(id)}/status`, { status }),

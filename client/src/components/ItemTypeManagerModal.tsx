@@ -327,9 +327,11 @@ export function ItemTypeManagerModal({ open, racks, onClose, onSaved, asPage = f
 
   return (
     <div className="overlay open" onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div className="form-card" style={{ maxWidth: 760, maxHeight: '92vh', overflow: 'auto' }}>
-        <button className="tag-close" onClick={onClose} aria-label="Close">✕</button>
-        <h3>System Setting — Item Types</h3>
+      <div className="form-card itemtype-modal-card" style={{ maxWidth: 760, maxHeight: '92vh', overflow: 'auto' }}>
+        <div className="itemtype-modal-head">
+          <h3>System Setting — Item Types</h3>
+          <button className="tag-close itemtype-modal-close" onClick={onClose} aria-label="Close">✕</button>
+        </div>
         <div className="sub">
           Each Malkhana section has its <b>own independent list</b> of item types. Pick a
           section above, then add, rename, reorder, or soft-delete types. Deleted

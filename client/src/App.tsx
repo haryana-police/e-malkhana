@@ -40,6 +40,8 @@ interface BootData {
 }
 
 const STORAGE_KEY = 'emalkhana_user_v1';
+const EXPIRY_KEY = 'emalkhana_session_expiry_v1';
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 // ---- date helpers (DD-MM-YYYY <-> YYYY-MM-DD), used by the date-wise filter ----
 function parseDMYLocal(s: string): string | null {
@@ -89,23 +91,81 @@ export default function App() {
   // -------- auth state --------
   const [user, setUser] = useState<User | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
+
+  function clearStoredAuth() {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(EXPIRY_KEY);
+      sessionStorage.removeItem(STORAGE_KEY);
+    } catch { /* ignore storage errors */ }
+  }
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const u = JSON.parse(raw);
+      const rawLocal = localStorage.getItem(STORAGE_KEY);
+      if (rawLocal) {
+        const expRaw = localStorage.getItem(EXPIRY_KEY);
+        if (!expRaw) {
+          // Gracefully migrate existing logged-in sessions without sudden logout.
+          localStorage.setItem(EXPIRY_KEY, String(Date.now() + SEVEN_DAYS_MS));
+        } else if (Date.now() > Number(expRaw)) {
+          clearStoredAuth();
+          setSessionExpired(true);
+          setAuthChecked(true);
+          return;
+        }
+        const u = JSON.parse(rawLocal);
         setUser(u);
         setCurrentMm(u.id, u.station || '');
+      } else {
+        const rawSession = sessionStorage.getItem(STORAGE_KEY);
+        if (rawSession) {
+          const u = JSON.parse(rawSession);
+          setUser(u);
+          setCurrentMm(u.id, u.station || '');
+        }
       }
     } catch { /* ignore */ }
     setAuthChecked(true);
   }, []);
 
-  function handleLogin(u: User) {
+  // Re-check 7-day expiry while the tab remains open or returns to focus.
+  useEffect(() => {
+    if (!user) return;
+    const checkExpiry = () => {
+      try {
+        const rawLocal = localStorage.getItem(STORAGE_KEY);
+        const expRaw = localStorage.getItem(EXPIRY_KEY);
+        if (rawLocal && expRaw && Date.now() > Number(expRaw)) {
+          clearStoredAuth();
+          setUser(null);
+          setCurrentMm('anonymous', '');
+          setSessionExpired(true);
+        }
+      } catch { /* ignore */ }
+    };
+    const timer = window.setInterval(checkExpiry, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', checkExpiry);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', checkExpiry);
+    };
+  }, [user]);
+
+  function handleLogin(u: User, rememberMe: boolean = true) {
+    setSessionExpired(false);
     setUser(u);
     setCurrentMm(u.id, u.station || '');
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(u));
+    clearStoredAuth();
+    try {
+      if (rememberMe) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(u));
+        localStorage.setItem(EXPIRY_KEY, String(Date.now() + SEVEN_DAYS_MS));
+      } else {
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(u));
+      }
+    } catch { /* ignore storage errors */ }
     // Force the [user, reloadKey] effect to re-run even when `u` is the
     // same object reference as the previously stored user (logout → login
     // with the same MM, or page refresh that re-hydrates the same user).
@@ -289,7 +349,8 @@ export default function App() {
     setConfirmLogout(false);
     setUser(null);
     setCurrentMm('anonymous', '');
-    localStorage.removeItem(STORAGE_KEY);
+    setSessionExpired(false);
+    clearStoredAuth();
     // Reset the in-memory snapshot so a re-login as the SAME user still
     // gets fresh data (the [user, reloadKey] effect would otherwise see the
     // same reference and skip the reload).
@@ -365,7 +426,7 @@ export default function App() {
     return <div style={{ padding: 40, color: 'var(--slate-soft)' }}>Loading…</div>;
   }
   if (!user) {
-    return <Login onLogin={handleLogin} />;
+    return <Login onLogin={handleLogin} sessionExpired={sessionExpired} />;
   }
 
   if (err) {

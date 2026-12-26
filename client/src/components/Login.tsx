@@ -3,7 +3,8 @@ import { api, ApiError } from '../api';
 import type { User } from '../types';
 
 interface Props {
-  onLogin: (user: User) => void;
+  onLogin: (user: User, rememberMe?: boolean) => void;
+  sessionExpired?: boolean;
 }
 
 interface Sample {
@@ -26,8 +27,9 @@ const SAMPLE_IDS: Sample[] = [
 
 const DEMO_PASSWORD = '1234';
 
-export function Login({ onLogin }: Props) {
+export function Login({ onLogin, sessionExpired = false }: Props) {
   const [mode, setMode]           = useState<'otp' | 'pin'>('otp');
+  const [rememberMe, setRememberMe] = useState(true);
   const [loginId, setLoginId]     = useState('');
   const [password, setPassword]   = useState('');
   const [showPw, setShowPw]       = useState(false);
@@ -104,7 +106,7 @@ export function Login({ onLogin }: Props) {
     try {
       const r = await api.login(id, pw);
       setMsg({ kind: 'ok', text: `Welcome, ${r.user.name}.` });
-      onLogin(r.user);
+      onLogin(r.user, rememberMe);
     } catch (e) {
       const err = e as ApiError;
       const detail = String((err.body && err.body.error) || err.message || '');
@@ -203,7 +205,7 @@ export function Login({ onLogin }: Props) {
     try {
       const r = await api.verifyOtpLogin(challengeId, otpCode);
       setMsg({ kind: 'ok', text: `Welcome, ${r.user.name}.` });
-      onLogin(r.user);
+      onLogin(r.user, rememberMe);
     } catch (err) {
       const e2 = err as ApiError;
       setMsg({ kind: 'error', text: String((e2.body && e2.body.error) || e2.message || 'OTP verification failed.') });
@@ -283,6 +285,13 @@ export function Login({ onLogin }: Props) {
                   : `Enter your UPC number and 4-digit PIN · ${scopeLabel} District`}
               </p>
             </div>
+
+            {sessionExpired && (
+              <div className="login-session-expired" role="alert">
+                <span aria-hidden="true">⏱</span>
+                <span><b>Session expired after 7 days.</b> Please sign in again to continue.</span>
+              </div>
+            )}
 
             {/* Mode Switcher */}
             <div
@@ -535,6 +544,22 @@ export function Login({ onLogin }: Props) {
               </form>
             )}
           </div>
+
+          <label className={`login-remember-box${rememberMe ? ' on' : ''}`}>
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={e => setRememberMe(e.target.checked)}
+            />
+            <div>
+              <div className="login-remember-title">Keep me signed in for 7 days</div>
+              <div className="login-remember-hint">
+                {rememberMe
+                  ? 'Stays logged in on this device for 7 days.'
+                  : 'Logs out automatically when this browser window closes.'}
+              </div>
+            </div>
+          </label>
 
           <div className="login-panel-foot">
             <span>Security: RESTRICTED</span>

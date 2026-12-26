@@ -175,11 +175,15 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
   // it from the API (not the static categories.ts file).  Edits made in
   // System Settings -> Item Type Fields show up here on the next open.
   const [categories, setCategories] = useState<CategoryOfItem[] | null>(null);
+  const [hrmsStations, setHrmsStations] = useState<string[]>([]);
+  const [otherPickMap, setOtherPickMap] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!open && !asPage) return;
     setMsg(null); setErrors([]); setStep(1); setFirExists(null); setFirLoaded(false);
+    setOtherPickMap({});
     api.itemCategories().then(setCategories).catch(() => setCategories([]));
+    api.hrmsStations().then(list => setHrmsStations(Array.isArray(list) ? list : [])).catch(() => setHrmsStations([]));
   }, [open, asPage]);
 
   // Legal-section typeahead (in-memory; bundled JSON).
@@ -344,6 +348,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
      }
      setFirTime(g.firTime || '');
      if (!receivedBy.trim()) setReceivedBy(defaultIo(user));
+     if (g.io && !seizingOfficer.trim()) setSeizingOfficer(g.io);
      setMsg({
        kind: 'ok',
        text: `GD ${g.firNo} selected — linked ${g.linkedFirNo} auto-filled with Date, Time${parsedGdSections.length ? ` & ${parsedGdSections.length} locked section(s)` : ''}.`,
@@ -388,6 +393,9 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
      const parsed = parseCmsLegalSections(fir);
      if (parsed.length) setLegalSections(parsed);
      if (!receivedBy.trim()) setReceivedBy(defaultIo(user));
+     if ((fir.recordType || recordType) === 'FIR' && fir.io) {
+       setSeizingOfficer(fir.io);
+     }
      setMsg({
        kind: 'ok',
        text: `${fir.firNo} selected from CMS (${fir.policeStation || '—'})${parsed.length ? ` — ${parsed.length} legal section(s) locked` : ''}. Review below, then click Next.`,
@@ -608,13 +616,10 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
   const refLabel = recordType === 'FIR' ? 'FIR No. (Registration)' : 'DD No. (Registration)';
 
   // ---------- validation ----------
-  // Only the Register FIR / DD No. is mandatory (either FIR or DD, per user
-  // choice). Seizure DD No. and all other fields remain non-mandatory.
+  // Nothing in the registration form is mandatory — this digitizes the physical
+  // MM register where items (e.g. Excise Act raids) may be deposited before an
+  // FIR/DD number is registered and updated later.
   function validateStep1(): string[] {
-    const cleaned = firNo.trim();
-    if (!cleaned && !cmsPick?.firNo) {
-      return [`Please enter ${recordType === 'FIR' ? 'FIR No.' : 'DD No.'} (Registration) before proceeding.`];
-    }
     return [];
   }
   function validateStep2(): string[] {
@@ -634,10 +639,12 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
     if (all.length) { setErrors(all); setMsg({ kind: 'error', text: all[0] }); setStep(e1.length ? 1 : 2); return; }
     // A CMS-selected entry keeps its own number exactly as CMS recorded it
     // ("FIR/0076/2024", "GD-2026-12-22-020"); never re-prefix it, or the item
-    // stops matching the police station's FIR/GD register.
+    // stops matching the police station's FIR/GD register. If left blank (e.g.
+    // Excise Act raid prior to FIR), send an empty string so it can be added later.
+    const trimmedFir = firNo.trim();
     const fullNo = cmsPick
-      ? (firNo.trim() || cmsPick.firNo)
-      : (firNo.trim().startsWith(prefix) ? firNo.trim() : `${prefix}${firNo.trim()}`);
+      ? (trimmedFir || cmsPick.firNo)
+      : (!trimmedFir ? '' : (trimmedFir.startsWith(prefix) ? trimmedFir : `${prefix}${trimmedFir}`));
     const firStation = (cmsPick && cmsPick.policeStation) ? cmsPick.policeStation : station;
     setBusy(true); setMsg(null); setErrors([]);
     try {
@@ -713,7 +720,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
             physicalStorage: combinedStorage,
             remarks: it.remarks,
             photo: primaryPhotoDataUrl,
-            status: 'In Malkhana',
+            status: fullNo ? 'In Malkhana' : 'Seized',
             sealSealed: it.sealSealed,
             sealNo: it.sealNo,
             sealBy: it.sealBy,
@@ -722,7 +729,13 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
         })),
       });
       const ids = res.items.map(i => i.itemId).join(', ');
-      setMsg({ kind: 'ok', text: `Registered ${res.items.length} item(s) under ${fullNo}. Sr. No(s): ${ids}. Status: In Malkhana.` });
+      const appliedStatus = fullNo ? 'In Malkhana' : 'Seized';
+      setMsg({
+        kind: 'ok',
+        text: fullNo
+          ? `Registered ${res.items.length} item(s) under ${fullNo}. Sr. No(s): ${ids}. Status: ${appliedStatus}.`
+          : `Registered ${res.items.length} item(s) without FIR/DD. Sr. No(s): ${ids}. Status: ${appliedStatus}.`,
+      });
       onCreated();
       setTimeout(() => { reset(); onClose(); }, 1400);
     } catch (err) {
@@ -778,12 +791,6 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
           </div>
         </div>
 
-        {station && (
-          <div className="station-badge">
-            📍 Station: <b>{station}</b> &nbsp;·&nbsp; {user?.designation || 'Officer'}: <b>{user?.name}</b>
-          </div>
-        )}
-
         {/* ============ SCROLLABLE BODY ============ */}
         <div className="rc-body">
 
@@ -794,29 +801,29 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                 <div className="rc-grid">
                   <div className="rc-type-field">
                     <span className="rc-type-lbl">Record Type</span>
-                    <div className="rc-type-duo" role="radiogroup" aria-label="Record Type">
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={recordType === 'FIR'}
-                        className={`rc-type-btn${recordType === 'FIR' ? ' active' : ''}`}
-                        onClick={() => { setRecordType('FIR'); setFirExists(null); setFirLoaded(false); setFirOpen(false); setFirHits([]); }}
-                      >
-                        FIR
-                      </button>
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={recordType === 'DD'}
-                        className={`rc-type-btn${recordType === 'DD' ? ' active' : ''}`}
-                        onClick={() => { setRecordType('DD'); setFirExists(null); setFirLoaded(false); setFirOpen(false); setFirHits([]); }}
-                      >
-                        DD
-                      </button>
+                    <div className="rc-radio-row" role="radiogroup" aria-label="Record Type">
+                      <label className="rc-radio">
+                        <input
+                          type="radio"
+                          name="recordType"
+                          checked={recordType === 'FIR'}
+                          onChange={() => { setRecordType('FIR'); setFirExists(null); setFirLoaded(false); setFirOpen(false); setFirHits([]); }}
+                        />
+                        <span>FIR</span>
+                      </label>
+                      <label className="rc-radio">
+                        <input
+                          type="radio"
+                          name="recordType"
+                          checked={recordType === 'DD'}
+                          onChange={() => { setRecordType('DD'); setFirExists(null); setFirLoaded(false); setFirOpen(false); setFirHits([]); }}
+                        />
+                        <span>DD (Daily Diary)</span>
+                      </label>
                     </div>
                   </div>
 
-                  <label><span>{refLabel} <span style={{ color: 'var(--seal-red)' }} aria-hidden="true">*</span></span>
+                  <label><span>{refLabel}</span>
                     <div className="rc-fir-row fir-typeahead" ref={firBoxRef}>
                       <input
                         type="text"
@@ -831,7 +838,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                       />
                       {lookupPill}
                       {firOpen && (
-                        <div className="fir-hits" id="fir-hits" role="listbox">
+                        <div className="fir-hits cms-dd-list" id="fir-hits" role="listbox">
                           {firLoading && firHits.length === 0 && <div className="fir-empty">searching CMS + this register…</div>}
                           {!firLoading && firHits.length === 0 && firNo.trim() &&
                             <div className="fir-empty">No matching FIR/DD for “{firNo.trim()}” — in this malkhana or the CMS register.</div>}
@@ -841,32 +848,25 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                             <div
                               key={`${h.source || 'M'}-${h.firNo}`}
                               role="option" aria-selected={i === firActive}
-                              className={`fir-opt ${i === firActive ? 'active' : ''} ${h.recordType === 'DD' ? 'is-dd' : ''}`}
-                              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+                              className={`cms-dd-row${i === firActive ? ' active' : ''}`}
                               onMouseDown={() => selectFir(h)}
                               onMouseEnter={() => setFirActive(i)}
                             >
-                              <div style={{ minWidth: 0, flex: 1 }}>
-                                <span className="fir-opt-no">
-                                  {h.firNo}
-                                  {h.source === 'CMS' && <span className="fir-opt-cms" title="Read live from the CMS register">CMS</span>}
-                                </span>
-                                <span className="fir-opt-meta" style={{ display: 'block' }}>
-                                  {h.recordType === 'DD' ? (h.source === 'CMS' ? 'GD' : 'DD') : 'FIR'}
-                                  {h.policeStation ? ` · ${h.policeStation}` : ''}
-                                  {h.firDate || h.ddDate ? ` · ${h.firDate || h.ddDate}` : ''}
-                                  {h.cmsStatus ? ` · ${h.cmsStatus}` : ''}
-                                  {h.itemCount != null ? ` · ${h.itemCount} item(s)` : ''}
-                                </span>
-                              </div>
+                              <span className="cms-dd-no">{h.firNo}</span>
+                              <span className="cms-dd-ps" title={h.policeStation || ''}>{h.policeStation || (h.recordType === 'DD' ? 'DD' : 'FIR')}</span>
+                              {(h.firDate || h.ddDate) && <span className="cms-dd-date">{h.firDate || h.ddDate}</span>}
+                              {h.source === 'CMS' && <span className="cms-dd-badge">CMS</span>}
                               <button
                                 type="button"
-                                className="btn ghost xsmall"
-                                style={{ flexShrink: 0, padding: '3px 8px', fontSize: 11 }}
+                                className="cms-dd-eye"
                                 onMouseDown={e => { e.preventDefault(); e.stopPropagation(); setPreviewTarget('main'); setPreviewRecord(h); }}
-                                title="Preview full record before selecting"
+                                title="Preview"
+                                aria-label={`Preview ${h.firNo}`}
                               >
-                                👁 Preview
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                                  <circle cx="12" cy="12" r="3" />
+                                </svg>
                               </button>
                             </div>
                           ))}
@@ -948,7 +948,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                         autoComplete="off" spellCheck={false}
                       />
                       {gdOpen && (
-                        <div className="fir-hits" role="listbox">
+                        <div className="fir-hits cms-dd-list" role="listbox">
                           {gdLoading && gdHits.length === 0 && <div className="fir-empty">searching CMS GD entries…</div>}
                           {!gdLoading && gdHits.length === 0 && (
                             <div className="fir-empty">No matching CMS GD / DD entries{station ? ` for ${station}` : ''}.</div>
@@ -957,30 +957,24 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                             <div
                               key={`${g.source || 'M'}-${g.firNo}`}
                               role="option"
-                              className="fir-opt is-dd"
+                              className="cms-dd-row"
                               onMouseDown={() => applySeizureGdSelection(g)}
                             >
-                              <div style={{ minWidth: 0, flex: 1 }}>
-                                <span className="fir-opt-no">
-                                  {g.firNo}
-                                  {g.source === 'CMS' && <span className="fir-opt-cms">CMS</span>}
-                                </span>
-                                <span className="fir-opt-meta" style={{ display: 'block' }}>
-                                  GD
-                                  {g.policeStation ? ` · ${g.policeStation}` : ''}
-                                  {g.ddDate || g.firDate ? ` · ${g.ddDate || g.firDate}` : ''}
-                                  {g.gdTime ? ` ${g.gdTime}` : ''}
-                                  {g.subject ? ` · ${g.subject}` : ''}
-                                </span>
-                              </div>
+                              <span className="cms-dd-no">{g.firNo}</span>
+                              <span className="cms-dd-ps" title={g.policeStation || ''}>{g.policeStation || g.subject || 'GD'}</span>
+                              {(g.ddDate || g.firDate) && <span className="cms-dd-date">{g.ddDate || g.firDate}</span>}
+                              {g.source === 'CMS' && <span className="cms-dd-badge">CMS</span>}
                               <button
                                 type="button"
-                                className="btn ghost xsmall"
-                                style={{ flexShrink: 0, padding: '3px 8px', fontSize: 11 }}
+                                className="cms-dd-eye"
                                 onMouseDown={e => { e.preventDefault(); e.stopPropagation(); setPreviewTarget('seizure'); setPreviewRecord(g); }}
-                                title="Preview GD entry before selecting"
+                                title="Preview"
+                                aria-label={`Preview ${g.firNo}`}
                               >
-                                👁 Preview
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                                  <circle cx="12" cy="12" r="3" />
+                                </svg>
                               </button>
                             </div>
                           ))}
@@ -1168,26 +1162,54 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                             {racks.map(r => <option key={r.letter} value={r.letter}>Part {r.letter} — {r.name}</option>)}
                           </select>
                         </label>
-                        {isOtherMalkhanaSection(it.sectionLetter) && (
-                          <>
-                            <label>Malkhana / Police Station Name
-                              <input
-                                type="text"
-                                value={it.otherMalkhanaStation}
-                                onChange={e => patchItem(it.localId, { otherMalkhanaStation: e.target.value })}
-                                placeholder="e.g. PS Sector-5, Panchkula"
-                              />
-                            </label>
-                            <label>Other PS FIR / DD No.
-                              <input
-                                type="text"
-                                value={it.otherMalkhanaFir}
-                                onChange={e => patchItem(it.localId, { otherMalkhanaFir: e.target.value })}
-                                placeholder="e.g. FIR 214/2026 or DD 41/2026"
-                              />
-                            </label>
-                          </>
-                        )}
+                        {isOtherMalkhanaSection(it.sectionLetter) && (() => {
+                          const curVal = it.otherMalkhanaStation || '';
+                          const isManual = !!otherPickMap[it.localId] || (curVal !== '' && !hrmsStations.includes(curVal));
+                          const selVal = isManual ? '__OTHER__' : curVal;
+                          return (
+                            <>
+                              <label>Malkhana / Police Station Name
+                                <select
+                                  value={selVal}
+                                  onChange={e => {
+                                    const v = e.target.value;
+                                    if (v === '__OTHER__') {
+                                      setOtherPickMap(m => ({ ...m, [it.localId]: true }));
+                                      if (hrmsStations.includes(curVal)) {
+                                        patchItem(it.localId, { otherMalkhanaStation: '' });
+                                      }
+                                    } else {
+                                      setOtherPickMap(m => ({ ...m, [it.localId]: false }));
+                                      patchItem(it.localId, { otherMalkhanaStation: v });
+                                    }
+                                  }}
+                                >
+                                  <option value="">— select police station —</option>
+                                  {hrmsStations.map(st => <option key={st} value={st}>{st}</option>)}
+                                  <option value="__OTHER__">Other (Type manually…)</option>
+                                </select>
+                              </label>
+                              {isManual && (
+                                <label className="other-station-box">Enter Other Police Station / Malkhana Name *
+                                  <input
+                                    type="text"
+                                    value={it.otherMalkhanaStation}
+                                    onChange={e => patchItem(it.localId, { otherMalkhanaStation: e.target.value })}
+                                    placeholder="e.g. PS Sector-5, Panchkula"
+                                  />
+                                </label>
+                              )}
+                              <label>Other PS FIR / DD No.
+                                <input
+                                  type="text"
+                                  value={it.otherMalkhanaFir}
+                                  onChange={e => patchItem(it.localId, { otherMalkhanaFir: e.target.value })}
+                                  placeholder="e.g. FIR 214/2026 or DD 41/2026"
+                                />
+                              </label>
+                            </>
+                          );
+                        })()}
 
                         {/* Quantity is hidden for Narcotics / NDPS, Arms & Ammunition,
                             Cash & Valuables, Jewellery and Vehicle (not a highlighted

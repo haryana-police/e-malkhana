@@ -5820,8 +5820,54 @@ input, select, textarea{
 }
 
 @media (max-width: 640px){
-  .al-controls{ width: 100%; }
-  .al-search{ flex: 1; width: auto; min-width: 0; }
+  .al-head{
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .al-head-left{ flex: 1 1 auto; min-width: 0; }
+  .al-head h1{ font-size: 20px; line-height: 1.15; }
+  .al-btn{
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 6px 11px;
+    font-size: 12px;
+  }
+  .al-chips{
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    width: 100%;
+    overflow: visible;
+  }
+  .al-chip{
+    width: 100%;
+    height: 36px;
+    padding: 0 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .al-chip:first-child{
+    grid-column: span 2;
+  }
+  .al-controls{
+    width: 100%;
+    display: flex;
+    gap: 8px;
+  }
+  .al-search{ flex: 1; width: auto; min-width: 0; height: 38px; }
+  .al-select{ flex: 0 0 auto; min-width: 96px; height: 38px; }
+  .al-empty{
+    text-align: left !important;
+    white-space: normal;
+  }
 }
 
 /* ============ DASHBOARD TABBED BOTTOM PANEL ============ */
@@ -7365,4 +7411,800 @@ table.movements-table tbody tr:hover td{
   .login-portal-title{ font-size: 21px; }
   .login-portal-meta-wrap{ display: none; }
   .login-page .login-shell{ padding: 18px 12px 28px; }
+}
+
+/* ============================================================
+   Case Property Detail — Option C Register Sheet Grid
+   Same parchment / navy theme, zero dead space, docked QR.
+   ============================================================ */
+.cpd-reg-sheet{
+  padding: 0 !important;
+  overflow: hidden;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: #fffdf8;
+}
+.cpd-reg-head{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  background: #ece3cc;
+  border-bottom: 1.5px solid #d6c9aa;
+  flex-wrap: wrap;
+}
+.cpd-reg-head-left{
+  min-width: 0;
+  flex: 1;
+}
+.cpd-reg-id{
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: rgba(20, 36, 61, 0.78);
+  letter-spacing: 0.02em;
+}
+.cpd-reg-dot{
+  color: rgba(20, 36, 61, 0.55);
+}
+.cpd-reg-title{
+  margin: 2px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink-navy);
+}
+.cpd-reg-sub{
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--slate-soft);
+}
+.cpd-reg-head-right{
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+.cpd-reg-qr{
+  width: 112px;
+  height: 112px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1.5px solid rgba(20, 36, 61, 0.22);
+  padding: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(20, 36, 61, 0.1);
+}
+.cpd-reg-qr-img{
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.cpd-reg-qr-ph{
+  font-size: 10px;
+  color: var(--muted);
+  text-align: center;
+}
+.cpd-reg-section{
+  border-bottom: 1px solid #e5dcc7;
+  background: #fffdf8;
+}
+.cpd-reg-sec-head{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 20px;
+  background: #f5efe0;
+  border-bottom: 1px solid #e5dcc7;
+  flex-wrap: wrap;
+}
+.cpd-reg-sec-head h3{
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-navy);
+}
+.cpd-reg-qr-hint{
+  font-size: 11px;
+  font-family: 'IBM Plex Mono', monospace;
+  color: var(--slate-soft);
+}
+.cpd-reg-grid{
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.cpd-reg-cell{
+  padding: 12px 16px;
+  border-right: 1px solid #ece3cf;
+  border-bottom: 1px solid #ece3cf;
+  min-width: 0;
+}
+.cpd-reg-cell:nth-child(4n){
+  border-right: none;
+}
+.cpd-reg-cell.cpd-reg-span2{
+  grid-column: span 2;
+}
+.cpd-reg-cell .k{
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--slate-soft);
+  margin-bottom: 4px;
+}
+.cpd-reg-cell .v{
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-navy);
+  word-break: break-word;
+}
+.cpd-reg-sheet .case-a4-bottom{
+  padding: 14px 16px 16px;
+}
+@media (max-width: 900px){
+  .cpd-reg-grid{ grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cpd-reg-cell:nth-child(4n){ border-right: 1px solid #ece3cf; }
+  .cpd-reg-cell:nth-child(2n){ border-right: none; }
+}
+@media (max-width: 560px){
+  .cpd-reg-head{ padding: 12px 14px; }
+  .cpd-reg-title{ font-size: 18px; }
+  .cpd-reg-qr{ width: 88px; height: 88px; }
+  .cpd-reg-grid{ grid-template-columns: minmax(0, 1fr); }
+  .cpd-reg-cell{ border-right: none !important; }
+  .cpd-reg-cell.cpd-reg-span2{ grid-column: auto; }
+}
+
+.cpd-move-malkhana-opt{
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1.5px solid #d6c9aa;
+  background: #f8f3e6;
+  color: var(--ink-navy);
+  font-size: 13px;
+  font-weight: 500;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  cursor: pointer;
+}
+.cpd-move-malkhana-opt input[type="checkbox"]{
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ink-navy);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.cpd-move-malkhana-opt:has(input:checked){
+  border-color: #15803d;
+  background: #eefaf1;
+  color: #14532d;
+}
+
+/* ============================================================
+   Shared CMS Dropdown — Option B Compact Single-Line + Eye Icon
+   Used across Register (FIR/DD + Seizure DD) & Edit Case Property
+   ============================================================ */
+.cms-dd-list{
+  min-width: 440px;
+  max-width: min(640px, 92vw);
+  background: #fffdf8 !important;
+  border: 1.5px solid #d6c9aa !important;
+  border-radius: 10px !important;
+  box-shadow: 0 12px 28px rgba(15, 33, 58, 0.16) !important;
+  padding: 0 !important;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: 290px;
+}
+.cms-dd-row{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #ece3cf;
+  cursor: pointer;
+  background: #fffdf8;
+  transition: background 0.12s;
+  font-size: 12.5px;
+}
+.cms-dd-row:last-child{
+  border-bottom: none;
+}
+.cms-dd-row:hover,
+.cms-dd-row.active{
+  background: #eef4fb;
+}
+.cms-dd-no{
+  font-family: 'IBM Plex Mono', monospace;
+  font-weight: 700;
+  color: var(--ink-navy);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.cms-dd-ps{
+  color: #475569;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+.cms-dd-date{
+  font-size: 11.5px;
+  color: #64748b;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.cms-dd-badge{
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #dcfce7;
+  color: #166534;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+.cms-dd-eye{
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.cms-dd-eye:hover{
+  background: var(--ink-navy);
+  border-color: var(--ink-navy);
+  color: #ffffff;
+}
+.cms-dd-eye svg{
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+.cms-dd-preview-backdrop{
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 33, 58, 0.45);
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.cms-dd-preview-card{
+  width: 100%;
+  max-width: 480px;
+  background: #fffdf8;
+  border: 1.5px solid #d6c9aa;
+  border-radius: 12px;
+  box-shadow: 0 20px 44px rgba(15, 33, 58, 0.25);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: 88vh;
+}
+.cms-dd-preview-card.cms-dd-preview-full{
+  max-width: 680px;
+}
+.cms-dd-preview-body{
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+.cms-dd-preview-block{
+  padding: 0 16px 14px;
+  font-size: 12.5px;
+}
+.cms-dd-preview-block > b{
+  display: block;
+  font-size: 12px;
+  color: var(--ink-navy);
+  margin-bottom: 5px;
+}
+.cms-dd-preview-block ul{
+  margin: 0;
+  padding-left: 18px;
+}
+.cms-dd-preview-text{
+  white-space: pre-wrap;
+  font-size: 12.5px;
+  line-height: 1.55;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 10px 12px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.cms-dd-preview-head{
+  padding: 12px 16px;
+  background: #ece3cc;
+  border-bottom: 1px solid #d6c9aa;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cms-dd-preview-head strong{
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 14px;
+  color: var(--ink-navy);
+}
+.cms-dd-preview-grid{
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 8px 12px;
+  padding: 14px 16px;
+  font-size: 12.5px;
+}
+.cms-dd-preview-grid b{
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--slate-soft);
+}
+.cms-dd-preview-foot{
+  padding: 10px 16px;
+  border-top: 1px solid #ece3cf;
+  background: #faf6eb;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 640px){
+  .cms-dd-list{
+    left: 0 !important;
+    right: 0 !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  .cms-dd-date{ display: none; }
+
+  /* ── 1. Register Form — fix header overlap, stepper clip, compact 2-col ── */
+  .form-card.rc,
+  .form-card.rc-page{
+    padding: 12px !important;
+  }
+  .form-card.rc .rc-head{
+    padding-right: 40px !important;
+  }
+  .form-card.rc .rc-head h3{
+    font-size: 17px !important;
+    line-height: 1.25 !important;
+  }
+  .form-card.rc .tag-close{
+    top: 10px !important;
+    right: 10px !important;
+    width: 30px !important;
+    height: 30px !important;
+  }
+  .form-card.rc .stepper{
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    margin: 8px 0 10px !important;
+    overflow: hidden !important;
+  }
+  .form-card.rc .step-sep{ display: none !important; }
+  .form-card.rc .step{
+    min-width: 0 !important;
+    padding: 7px 6px !important;
+    font-size: 11.5px !important;
+    justify-content: center !important;
+    text-align: center !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  .form-card.rc .rc-group{
+    padding: 10px !important;
+  }
+  .form-card.rc .rc-grid{
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px 10px !important;
+  }
+  .form-card.rc .rc-type-field,
+  .form-card.rc .rc-grid > label.full,
+  .form-card.rc .rc-grid > label:has(.fir-typeahead){
+    grid-column: 1 / -1 !important;
+  }
+  .form-card.rc .rc-radio-row{
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  .form-card.rc .rc-radio{
+    width: 100% !important;
+    justify-content: flex-start !important;
+  }
+
+  /* ── 2. Dashboard Bottom Tabs — fit all 3 cleanly on mobile ── */
+  .dash-tabs-bar{
+    overflow: hidden !important;
+  }
+  .dash-tabs{
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    width: 100% !important;
+    gap: 0 !important;
+  }
+  .dash-tab{
+    min-width: 0 !important;
+    padding: 9px 4px !important;
+    font-size: 11px !important;
+    justify-content: center !important;
+    text-align: center !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  .dash-tab-count{
+    font-size: 10.5px !important;
+    margin-left: 2px !important;
+  }
+
+  /* ── 3. Case Property Table — stacked cards, NO horizontal scroll ── */
+  .register-wrap .panel,
+  .register-wrap .panel.is-mobile{
+    overflow-x: hidden !important;
+  }
+  .register-table,
+  .register-table tbody{
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  .register-table thead{
+    display: none !important;
+  }
+  .register-table tr{
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px 10px !important;
+    margin: 0 0 10px !important;
+    padding: 10px 12px !important;
+    border: 1px solid #e3dccb !important;
+    border-radius: 10px !important;
+    background: #fffdf8 !important;
+  }
+  .register-table td{
+    display: inline-flex !important;
+    align-items: center !important;
+    width: auto !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    border: none !important;
+    white-space: normal !important;
+    min-width: 0 !important;
+  }
+  .register-table td.col-id,
+  .register-table td.col-item,
+  .register-table td.col-desc{
+    flex: 1 1 100% !important;
+  }
+  .register-table td.col-status{
+    flex: 0 0 auto !important;
+  }
+  .register-table td.col-action,
+  .register-table td:last-child{
+    margin-left: auto !important;
+    flex: 0 0 auto !important;
+  }
+  .register-table .stamp{
+    position: static !important;
+    white-space: nowrap !important;
+    max-width: 100% !important;
+  }
+
+  /* ── 4. Activity Log Table — stacked cards, NO horizontal scroll ── */
+  .ss5-audit-tbl,
+  .ss5-audit-tbl tbody{
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  .ss5-audit-tbl thead{
+    display: none !important;
+  }
+  .ss5-audit-tbl tr{
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px 10px !important;
+    margin-bottom: 10px !important;
+    padding: 10px 12px !important;
+    border: 1px solid #e3dccb !important;
+    border-radius: 10px !important;
+    background: #fffdf8 !important;
+  }
+  .ss5-audit-tbl td{
+    display: block !important;
+    padding: 0 !important;
+    border: none !important;
+    width: auto !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    font-size: 12px !important;
+    word-break: break-word !important;
+  }
+  .ss5-audit-tbl td:nth-child(3){
+    flex: 1 1 100% !important;
+    order: 3;
+    color: #334155;
+    line-height: 1.4;
+  }
+  .ss5-audit-tbl td:nth-child(4),
+  .ss5-audit-tbl td:nth-child(5),
+  .ss5-audit-tbl td:nth-child(6){
+    order: 4;
+    font-size: 11px !important;
+  }
+  .ss5-audit-tbl td:nth-child(2){
+    margin-left: auto !important;
+  }
+
+  /* ── 5. System Settings → More Subsection Modals (Item Types, etc.) ── */
+  .itemtype-modal-card{
+    width: 96vw !important;
+    max-width: 96vw !important;
+    padding: 14px !important;
+    box-sizing: border-box !important;
+    overflow-x: hidden !important;
+  }
+  .itemtype-tabs{
+    overflow-x: auto !important;
+    flex-wrap: nowrap !important;
+    padding-bottom: 4px !important;
+  }
+  .itemtype-row{
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+    min-width: 0 !important;
+    padding: 10px !important;
+    box-sizing: border-box !important;
+  }
+  .itemtype-row-name{
+    flex: 1 1 100% !important;
+    min-width: 0 !important;
+  }
+  .itemtype-row-name input{
+    width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+  .itemtype-row-actions{
+    margin-left: auto !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+  .itemtype-add{
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  .itemtype-add .sub{
+    flex: 1 1 100% !important;
+    padding-right: 0 !important;
+  }
+  .itemtype-add input{
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    width: auto !important;
+    box-sizing: border-box !important;
+  }
+  .itemtype-add .btn{
+    flex: 0 0 auto !important;
+  }
+  .itemtype-modal-card .form-actions{
+    flex-wrap: wrap !important;
+  }
+  .itemtype-modal-card .form-actions .btn{
+    flex: 1 1 100% !important;
+  }
+}
+
+/* ============================================================
+   7-Day Persistent Login Checkbox & Expiry Banner
+   ============================================================ */
+.login-session-expired{
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 14px;
+  border-radius: 8px;
+  border: 1px solid #f59e0b;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.login-remember-box{
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+.login-remember-box.on{
+  border-color: #6ee7b7;
+  background: #ecfdf5;
+}
+.login-remember-box input[type="checkbox"]{
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: #0f213a;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.login-remember-title{
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f213a;
+  line-height: 1.25;
+}
+.login-remember-hint{
+  font-size: 11px;
+  color: #475569;
+  margin-top: 2px;
+  line-height: 1.3;
+}
+.login-remember-box.on .login-remember-hint{
+  color: #065f46;
+}
+
+/* ============ ITEM TYPES MODAL & MORE SUBSECTIONS (CLEAN MOBILE ALIGNMENT) ============ */
+.itemtype-modal-head{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.itemtype-modal-head h3{
+  margin: 0 !important;
+  flex: 1;
+  min-width: 0;
+}
+.itemtype-modal-close{
+  position: static !important;
+  flex: 0 0 auto;
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px !important;
+  min-height: 34px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.itemtype-modal-card .sub{
+  padding-right: 0 !important;
+  margin-bottom: 14px;
+}
+
+@media (max-width: 640px){
+  .itemtype-modal-card{
+    width: calc(100vw - 20px) !important;
+    max-width: 100% !important;
+    padding: 16px 14px !important;
+  }
+  .itemtype-tabs{
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .itemtype-tab-wrap{
+    display: flex;
+    align-items: center;
+    width: 100%;
+    gap: 6px;
+  }
+  .itemtype-tab-wrap .itemtype-tab,
+  .itemtype-tab-wrap .itemtype-tab-rename{
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 38px;
+    justify-content: flex-start;
+    text-align: left;
+    padding: 8px 12px;
+  }
+  .itemtype-tab-wrap.add .itemtype-tab.add-tab{
+    width: 100%;
+    justify-content: center;
+    text-align: center;
+  }
+  .itemtype-tab-edit{
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .itemtype-tab-edit .icon-btn.tiny{
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px !important;
+    min-height: 36px !important;
+    font-size: 13px;
+    margin-left: 0 !important;
+  }
+
+  /* Settings -> More (3 subsections: Alert Thresholds, Item Types, Movement Logs) */
+  .ss-more-chips{
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding-bottom: 12px;
+  }
+  .ss-more-chip{
+    min-width: 0;
+    min-height: 38px;
+    padding: 6px 6px !important;
+    font-size: 11.5px !important;
+    text-align: center;
+    white-space: normal !important;
+    line-height: 1.2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+/* ============ OTHER POLICE STATION MANUAL INPUT BOX ============ */
+.other-station-box{
+  background: #fff6dc;
+  border: 1.5px dashed #c89a2a;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-top: 2px;
+}
+.other-station-box label,
+label.other-station-box{
+  color: #6e4f04;
+  font-weight: 700;
+}
+.other-station-box input{
+  border-color: #dfbe65 !important;
+  background: #fffdf5 !important;
+  margin-top: 4px;
 }
