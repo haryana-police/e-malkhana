@@ -40,6 +40,8 @@ interface Props {
   onOpenScan?: () => void;
   onChangeStatus?: (c: CaseRow) => void;
   onDownloadReport?: (format: 'xlsx' | 'pdf' | 'html', ids?: string[]) => void;
+  externalQuery?: string;
+  onExternalQueryChange?: (q: string) => void;
   onOpenRegister?: () => void;
   // Optional shared Filters slot (rendered in the register header + below it).
   // Used by the Dashboard and Case Property pages for date-wise / section-wise
@@ -162,8 +164,14 @@ export function RegisterTable({
   onOpenTag, onOpenTimeline, onOpenScan, onChangeStatus,
   onDownloadReport, onOpenRegister,
   filterButton, filterPanel,
+  externalQuery, onExternalQueryChange,
 }: Props) {
-  const [textFilter, setTextFilter] = useState('');
+  const [innerTextFilter, setInnerTextFilter] = useState('');
+  const textFilter = externalQuery !== undefined ? externalQuery : innerTextFilter;
+  const setTextFilter = (val: string) => {
+    if (onExternalQueryChange) onExternalQueryChange(val);
+    else setInnerTextFilter(val);
+  };
   const order: ColKey[] = DEFAULT_ORDER;
   const navigate = useNavigate();
   const isMobile = useIsMobile();
@@ -543,9 +551,13 @@ export function RegisterTable({
             // from the top, even when the user was deep in pagination.
             setPage(1);
           }}
-          title="Apply filter and show results"
+          title="Search"
+          aria-label="Search"
         >
-          SEARCH
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <line x1="20" y1="20" x2="16.2" y2="16.2" />
+          </svg>
         </button>
         {filterButton}
         {onDownloadReport && (
@@ -554,7 +566,7 @@ export function RegisterTable({
             className="btn small btn-excel"
             onClick={() => onDownloadReport('xlsx', sorted.map(c => c.id))}
             title="Download all matching cases (every page) as Excel"
-          >⬇ Excel</button>
+          ><span className="rt-dl-full">⬇ Excel</span><span className="rt-dl-short">XLS</span></button>
         )}
         {onDownloadReport && (
           <button
@@ -562,7 +574,7 @@ export function RegisterTable({
             className="btn small btn-pdf"
             onClick={() => onDownloadReport('pdf', sorted.map(c => c.id))}
             title="Download all matching cases (every page) as PDF"
-          >⬇ PDF</button>
+          ><span className="rt-dl-full">⬇ PDF</span><span className="rt-dl-short">PDF</span></button>
         )}
         {totalPages > 1 && (
           <div className="rt-pager rt-pager-inline">

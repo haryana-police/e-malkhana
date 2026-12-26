@@ -1,4 +1,5 @@
 import type { Officer, User } from '../types';
+import hpLogo from '../assets/hp-logo.jpg';
 
 interface Props {
   officer: Officer;
@@ -41,7 +42,7 @@ export function Letterhead({ officer, user, onLogout, onMenuToggle, menuOpen, on
           </button>
         )}
         <div className="letterhead-home" {...homeClick} title="Go to Dashboard">
-          <div className="emblem">HP</div>
+          <div className="emblem"><img src={hpLogo} alt="Haryana Police" className="hp-emblem-img" /></div>
           <div className="letterhead-title">
             <div className="line1">Haryana Police · Digital Records</div>
             <div className="line2">e-Malkhana</div>

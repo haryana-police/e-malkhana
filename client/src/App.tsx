@@ -499,6 +499,7 @@ export default function App() {
                 totalCases={data.cases.length}
                 cases={data.cases}
                 racks={data.racks}
+                user={user}
                 onStatClick={onStatClick}
                 onOpenTag={setTagCase}
                 onOpenTimeline={openTimeline}
@@ -516,6 +517,7 @@ export default function App() {
                 totalCases={data.cases.length}
                 cases={data.cases}
                 racks={data.racks}
+                user={user}
                 onStatClick={onStatClick}
                 onOpenTag={setTagCase}
                 onOpenTimeline={openTimeline}
@@ -647,6 +649,7 @@ export default function App() {
                 totalCases={data.cases.length}
                 cases={data.cases}
                 racks={data.racks}
+                user={user}
                 onStatClick={onStatClick}
                 onOpenTag={setTagCase}
                 onOpenTimeline={openTimeline}

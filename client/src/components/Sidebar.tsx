@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { RackItem, ViewName } from '../types';
+import type { RackItem, User, ViewName } from '../types';
 import { api } from '../api';
+import hpLogo from '../assets/hp-logo.jpg';
 
 interface Props {
   active: ViewName;
@@ -13,7 +14,7 @@ interface Props {
   onOpenItemTypeManager: () => void;
   activeSection: string | null;
   onSectionFilter: (letter: string | null) => void;
-  user?: { id: string; name: string } | null;
+  user?: User | null;
   onLogout?: () => void;
   mobileOpen?: boolean;
     onCloseMobile?: () => void;
@@ -126,8 +127,18 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
     `${collapsed && hoverOpen ? ' hover-open' : ''}`;
 
   if (rail) {
+    const initials = user?.initials || (user?.name ? user.name.slice(0, 2).toUpperCase() : 'HP');
+    const roleText = user?.designation ? `${user.rank ? `${user.rank} · ` : ''}${user.designation}` : '';
     return (
       <div className={rootClass} onMouseEnter={onRailEnter} onMouseLeave={onRailLeave}>
+        <button
+          type="button"
+          className="rail-brand"
+          onClick={() => { onNav('dashboard'); onSectionFilter(null); }}
+          title="e-Malkhana — Haryana Police · Go to Dashboard"
+          aria-label="e-Malkhana Home"
+        ><img src={hpLogo} alt="Haryana Police" className="hp-emblem-img" /></button>
+
         <button
           type="button"
           className="rail-btn rail-pin"
@@ -174,6 +185,12 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
         </div>
 
         <div className="rail-group rail-bottom">
+          {user && (
+            <div
+              className="rail-avatar"
+              title={`${user.name}${roleText ? ` (${roleText})` : ''}${user.station ? ` · ${user.station}` : ''}`}
+            >{initials}</div>
+          )}
           {user && onLogout && (
             <button
               type="button"
@@ -187,21 +204,30 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
     );
   }
 
+  const expandedInitials = user?.initials || (user?.name ? user.name.slice(0, 2).toUpperCase() : 'HP');
+  const expandedRoleText = user?.designation ? `${user.rank ? `${user.rank} · ` : ''}${user.designation}` : '';
+
   return (
     <div className={rootClass} onMouseEnter={onRailEnter} onMouseLeave={onRailLeave}>
       <div>
+        <div
+          className="sidebar-brand"
+          role="button"
+          tabIndex={0}
+          onClick={() => { onNav('dashboard'); onSectionFilter(null); collapseAfterNav(); }}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNav('dashboard'); onSectionFilter(null); collapseAfterNav(); } }}
+          title="Go to Dashboard"
+        >
+          <div className="sidebar-brand-emblem"><img src={hpLogo} alt="Haryana Police" className="hp-emblem-img" /></div>
+          <div className="sidebar-brand-text">
+            <div className="sidebar-brand-eyebrow">Haryana Police · Digital Records</div>
+            <div className="sidebar-brand-title">e-Malkhana</div>
+          </div>
+        </div>
+
         <div className="side-section-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span>Navigate</span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <button
-              type="button"
-              className="sidebar-pin-btn"
-              onClick={togglePin}
-              title={pinned
-                ? 'Unpin — sidebar will collapse to an icon rail after you navigate'
-                : 'Pin sidebar open (stop auto-collapse)'}
-              aria-label={pinned ? 'Unpin sidebar' : 'Pin sidebar open'}
-            >{pinned ? '«' : '📌'}</button>
             {onCloseMobile && (
               <button
                 type="button"
@@ -267,6 +293,15 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
       </div>
 
       <div className="sidebar-footer-slot">
+        {user && (
+          <div className="sidebar-user-chip" title={user.station || undefined}>
+            <div className="sidebar-user-avatar">{expandedInitials}</div>
+            <div className="sidebar-user-meta">
+              <div className="sidebar-user-name">{user.name}</div>
+              {expandedRoleText && <div className="sidebar-user-rank">{expandedRoleText}</div>}
+            </div>
+          </div>
+        )}
         {user && onLogout && (
           <button
             className="sidebar-logout-btn"

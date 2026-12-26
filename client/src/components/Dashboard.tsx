@@ -5,6 +5,7 @@ import type {
   AlertRow,
   CaseStatus,
   RackItem,
+  User,
 } from '../types';
 import { RegisterTable } from './RegisterTable';
 import {
@@ -13,6 +14,54 @@ import {
 } from './FiltersBar';
 import { api } from '../api';
 import { useState, useMemo, useEffect } from 'react';
+import { jsPDF } from 'jspdf';
+
+function exportExcelCsv(filename: string, headers: string[], rows: (string | number)[][]) {
+  const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const csv = '\uFEFF' + [headers.map(esc).join(','), ...rows.map(r => r.map(esc).join(','))].join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function exportSimplePdf(filename: string, title: string, subtitle: string, rows: string[]) {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 36;
+  doc.setFontSize(14);
+  doc.setFont('helvetica', 'bold');
+  doc.text(title, margin, 44);
+  doc.setFontSize(9.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(90);
+  doc.text(subtitle, margin, 60);
+  doc.setDrawColor(200);
+  doc.line(margin, 68, pageW - margin, 68);
+  doc.setTextColor(20);
+  let y = 86;
+  doc.setFontSize(9);
+  if (rows.length === 0) {
+    doc.text('No matching entries.', margin, y);
+  } else {
+    for (const line of rows) {
+      const wrapped = doc.splitTextToSize(line, pageW - margin * 2);
+      if (y + wrapped.length * 13 > pageH - margin) {
+        doc.addPage();
+        y = margin + 8;
+      }
+      doc.text(wrapped, margin, y);
+      y += wrapped.length * 13 + 6;
+    }
+  }
+  doc.save(filename);
+}
 
 interface Props {
   stats: DashboardStats;
@@ -21,6 +70,7 @@ interface Props {
   totalCases: number;
   cases: CaseRow[];
   racks: RackItem[];
+  user?: User | null;
   onStatClick: (target: 'all' | 'pending' | 'expert' | 'fsl' | 'transfer' | 'inspection') => void;
   onOpenTag: (c: CaseRow) => void;
   onOpenTimeline: (fir: string) => void;
@@ -42,13 +92,14 @@ interface TileSpec {
 }
 
 export function Dashboard({
-  stats, movements, alerts, totalCases, cases, racks,
+  stats, movements, alerts, totalCases, cases, racks, user,
   onStatClick, onOpenTag, onOpenTimeline,
   onOpenScan, onOpenRegister, onChangeStatus, onDownloadReport,
 }: Props) {
   const MOVE_PAGE_SIZE = 5;
   const [movePage, setMovePage] = useState(1);
   const [bottomTab, setBottomTab] = useState<'cases' | 'moves' | 'alerts'>('cases');
+  const [dashQuery, setDashQuery] = useState('');
 
   // ---- filter state (shared with Case Property via FiltersBar) ----
   const [showFilters, setShowFilters] = useState(false);
@@ -167,9 +218,74 @@ export function Dashboard({
     />
   );
 
-  const moveTotalPages = Math.max(1, Math.ceil(filteredMovements.length / MOVE_PAGE_SIZE));
+  const searchedMovements = useMemo(() => {
+    const q = dashQuery.trim().toLowerCase();
+    if (!q) return filteredMovements;
+    return filteredMovements.filter(m =>
+      `${m.fir || ''} ${m.item || ''} ${m.movement || ''} ${m.by || ''} ${m.time || ''}`.toLowerCase().includes(q)
+    );
+  }, [filteredMovements, dashQuery]);
+
+  const searchedAlerts = useMemo(() => {
+    const q = dashQuery.trim().toLowerCase();
+    if (!q) return alerts;
+    return alerts.filter(a =>
+      `${a.title || ''} ${a.desc || ''} ${a.caseId || ''} ${a.category || ''} ${a.days || ''}`.toLowerCase().includes(q)
+    );
+  }, [alerts, dashQuery]);
+
+  const moveTotalPages = Math.max(1, Math.ceil(searchedMovements.length / MOVE_PAGE_SIZE));
   const moveSafePage = Math.min(movePage, moveTotalPages);
-  const moveShown = filteredMovements.slice((moveSafePage - 1) * MOVE_PAGE_SIZE, moveSafePage * MOVE_PAGE_SIZE);
+  const moveShown = searchedMovements.slice((moveSafePage - 1) * MOVE_PAGE_SIZE, moveSafePage * MOVE_PAGE_SIZE);
+
+  function fmtMoveTime(t: string): string {
+    if (t && /^\d{4}-\d{2}-\d{2}T/.test(t)) {
+      const d = new Date(t);
+      if (!isNaN(d.getTime())) {
+        return d.toLocaleString('en-IN', {
+          day: '2-digit', month: 'short', year: 'numeric',
+          hour: '2-digit', minute: '2-digit', hour12: true,
+        });
+      }
+    }
+    return t || '';
+  }
+
+  function downloadMovements(format: 'xlsx' | 'pdf') {
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (format === 'xlsx') {
+      exportExcelCsv(
+        `e-malkhana-movements-${stamp}.csv`,
+        ['#', 'FIR / DD No.', 'Item', 'Movement', 'By', 'Time'],
+        searchedMovements.map((m, i) => [i + 1, m.fir, m.item, m.movement, m.by, fmtMoveTime(m.time)]),
+      );
+    } else {
+      exportSimplePdf(
+        `e-malkhana-movements-${stamp}.pdf`,
+        'e-Malkhana — Recent Movements',
+        `${stats.station || ''} · Generated ${stamp} · ${searchedMovements.length} entries`,
+        searchedMovements.map((m, i) => `${i + 1}. ${m.fir} | ${m.item} | ${m.movement} | By: ${m.by} | ${fmtMoveTime(m.time)}`),
+      );
+    }
+  }
+
+  function downloadAlerts(format: 'xlsx' | 'pdf') {
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (format === 'xlsx') {
+      exportExcelCsv(
+        `e-malkhana-alerts-${stamp}.csv`,
+        ['#', 'Level', 'Title', 'Detail', 'Status / Days'],
+        searchedAlerts.map((a, i) => [i + 1, (a.level || '').toUpperCase(), a.title, a.desc, a.days]),
+      );
+    } else {
+      exportSimplePdf(
+        `e-malkhana-alerts-${stamp}.pdf`,
+        'e-Malkhana — Priority Alerts',
+        `${stats.station || ''} · Generated ${stamp} · ${searchedAlerts.length} alerts`,
+        searchedAlerts.map((a, i) => `${i + 1}. [${(a.level || 'URGENT').toUpperCase()}] ${a.title} — ${a.desc} (${a.days})`),
+      );
+    }
+  }
   const tiles: TileSpec[] = [
     { id: 'all',        label: 'Total Case Property',     value: String(filteredStats.totalProperty), foot: 'Across all sections', hint: 'Open the full Case Property register' },
     { id: 'pending',    label: 'Pending Disposal',        value: String(filteredStats.pendingDisposal), foot: 'All stages except Disposed', urgent: true, hint: 'Show all cases except those with status "Disposed"' },
@@ -182,22 +298,20 @@ export function Dashboard({
   return (
     <div className="view active" id="view-dashboard">
       <div className="page-head">
-        <div>
-          <h1>Malkhana Dashboard</h1>
-          <div className="sub">
-            {stats.station} &nbsp;·&nbsp; As of {stats.asOf}
+        <h1>Malkhana Dashboard</h1>
+        {(stats.station || user) && (
+          <div className="dash-user-pill" title={user ? `Signed in as ${user.name}` : undefined}>
+            <span className="dash-user-dot" aria-hidden="true" />
+            {stats.station && <span>{stats.station}</span>}
+            {stats.station && user?.name && <span className="dash-user-sep">·</span>}
+            {user?.name && <span>{user.name}</span>}
+            {user?.designation && (
+              <span className="dash-user-role">
+                {String(user.designation).replace(/Malkhana Moharrir/i, 'MM')}
+              </span>
+            )}
           </div>
-        </div>
-        <div className="dash-head-actions">
-          <button className="btn-hero-scan" type="button" onClick={onOpenScan}>
-            <span className="hero-ico" aria-hidden="true">▣</span>
-            <span>Scan QR Tag</span>
-          </button>
-          <button className="btn-hero-register" type="button" onClick={onOpenRegister}>
-            <span className="hero-ico" aria-hidden="true">＋</span>
-            <span>Register New</span>
-          </button>
-        </div>
+        )}
       </div>
 
       {/* Active-filter summary chips */}
@@ -268,7 +382,7 @@ export function Dashboard({
               className={`dash-tab${bottomTab === 'moves' ? ' active' : ''}`}
               onClick={() => setBottomTab('moves')}
             >
-              Recent Movements <span className="dash-tab-count">({filteredMovements.length})</span>
+              Recent Movements <span className="dash-tab-count">({searchedMovements.length})</span>
             </button>
             <button
               type="button"
@@ -277,18 +391,26 @@ export function Dashboard({
               className={`dash-tab${bottomTab === 'alerts' ? ' active' : ''}`}
               onClick={() => setBottomTab('alerts')}
             >
-              Priority Alerts <span className="dash-tab-count">({alerts.length})</span>
+              Priority Alerts <span className="dash-tab-count">({searchedAlerts.length})</span>
             </button>
           </div>
-          {bottomTab === 'alerts' && (
-            <a
-              href="#"
-              className="dash-tab-link"
-              onClick={e => { e.preventDefault(); onStatClick('inspection'); }}
-            >
-              View all →
-            </a>
-          )}
+          <div className="dash-tab-cta-wrap">
+            {bottomTab === 'alerts' && (
+              <a
+                href="#"
+                className="dash-tab-link"
+                onClick={e => { e.preventDefault(); onStatClick('inspection'); }}
+              >
+                View all →
+              </a>
+            )}
+            <button className="dash-cta-scan" type="button" onClick={onOpenScan}>
+              <span aria-hidden="true">▣</span> Scan QR Tag
+            </button>
+            <button className="dash-cta-register" type="button" onClick={onOpenRegister}>
+              <span aria-hidden="true">＋</span> Register New
+            </button>
+          </div>
         </div>
 
         <div className="dash-tab-body">
@@ -296,6 +418,8 @@ export function Dashboard({
             <RegisterTable
               cases={filtered}
               compact
+              externalQuery={dashQuery}
+              onExternalQueryChange={q => { setDashQuery(q); setMovePage(1); }}
               filterButton={filterButton}
               filterPanel={filterPanel}
               onOpenTag={onOpenTag}
@@ -309,6 +433,40 @@ export function Dashboard({
 
           {bottomTab === 'moves' && (
             <>
+              {filterPanel}
+              <div className="scan-bar">
+                <input
+                  className="scan-bar-filter"
+                  placeholder="Search movements by FIR/DD, item, location, officer…"
+                  value={dashQuery}
+                  onChange={e => { setDashQuery(e.target.value); setMovePage(1); }}
+                />
+                <button
+                  type="button"
+                  className="search-btn"
+                  title="Search"
+                  aria-label="Search"
+                  onClick={() => setMovePage(1)}
+                >
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" />
+                    <line x1="20" y1="20" x2="16.2" y2="16.2" />
+                  </svg>
+                </button>
+                {filterButton}
+                <button
+                  type="button"
+                  className="btn small btn-excel"
+                  onClick={() => downloadMovements('xlsx')}
+                  title="Download filtered movements as Excel (CSV)"
+                ><span className="rt-dl-full">⬇ Excel</span><span className="rt-dl-short">XLS</span></button>
+                <button
+                  type="button"
+                  className="btn small btn-pdf"
+                  onClick={() => downloadMovements('pdf')}
+                  title="Download filtered movements as PDF"
+                ><span className="rt-dl-full">⬇ PDF</span><span className="rt-dl-short">PDF</span></button>
+              </div>
               {moveTotalPages > 1 && (
                 <div className="rt-pager">
                   <button className="pg-btn" disabled={moveSafePage === 1} onClick={() => setMovePage(p => Math.max(1, p - 1))} title="Previous">‹ Prev</button>
@@ -321,7 +479,7 @@ export function Dashboard({
                       </span>
                     ))}
                   <button className="pg-btn" disabled={moveSafePage === moveTotalPages} onClick={() => setMovePage(p => Math.min(moveTotalPages, p + 1))} title="Next">Next ›</button>
-                  <span className="pg-info">Page {moveSafePage} of {moveTotalPages} · {filteredMovements.length} entries</span>
+                  <span className="pg-info">Page {moveSafePage} of {moveTotalPages} · {searchedMovements.length} entries</span>
                 </div>
               )}
               <div style={{ overflowX: 'auto' }}>
@@ -340,7 +498,7 @@ export function Dashboard({
                     {moveShown.length === 0 ? (
                       <tr>
                         <td colSpan={6} style={{ textAlign: 'center', color: 'var(--slate-soft)', padding: '16px 10px' }}>
-                          No recent movement entries.
+                          {dashQuery.trim() ? 'No matching movement entries.' : 'No recent movement entries.'}
                         </td>
                       </tr>
                     ) : moveShown.map((m, idx) => {
@@ -372,20 +530,57 @@ export function Dashboard({
           )}
 
           {bottomTab === 'alerts' && (
-            <div className="dash-alert-list">
-              {alerts.length === 0 ? (
-                <div className="dash-alert-empty">No active alerts. All items within threshold.</div>
-              ) : alerts.map((a, i) => (
-                <div key={i} className={`dash-alert-row${a.level === 'warn' ? ' warn' : ''}`}>
-                  <div className="dash-alert-main">
-                    <span className="dash-alert-title">{a.title}</span>
-                    <span className="dash-alert-sep">·</span>
-                    <span className="dash-alert-desc">{a.desc}</span>
+            <>
+              {filterPanel}
+              <div className="scan-bar">
+                <input
+                  className="scan-bar-filter"
+                  placeholder="Search alerts by FIR/DD, title, detail…"
+                  value={dashQuery}
+                  onChange={e => setDashQuery(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="search-btn"
+                  title="Search"
+                  aria-label="Search"
+                >
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" />
+                    <line x1="20" y1="20" x2="16.2" y2="16.2" />
+                  </svg>
+                </button>
+                {filterButton}
+                <button
+                  type="button"
+                  className="btn small btn-excel"
+                  onClick={() => downloadAlerts('xlsx')}
+                  title="Download filtered alerts as Excel (CSV)"
+                ><span className="rt-dl-full">⬇ Excel</span><span className="rt-dl-short">XLS</span></button>
+                <button
+                  type="button"
+                  className="btn small btn-pdf"
+                  onClick={() => downloadAlerts('pdf')}
+                  title="Download filtered alerts as PDF"
+                ><span className="rt-dl-full">⬇ PDF</span><span className="rt-dl-short">PDF</span></button>
+              </div>
+              <div className="dash-alert-list">
+                {searchedAlerts.length === 0 ? (
+                  <div className="dash-alert-empty">
+                    {dashQuery.trim() ? 'No matching alerts.' : 'No active alerts. All items within threshold.'}
                   </div>
-                  <span className={`dash-alert-days${a.level === 'warn' ? ' warn' : ''}`}>{a.days}</span>
-                </div>
-              ))}
-            </div>
+                ) : searchedAlerts.map((a, i) => (
+                  <div key={i} className={`dash-alert-row${a.level === 'warn' ? ' warn' : ''}`}>
+                    <div className="dash-alert-main">
+                      <span className="dash-alert-title">{a.title}</span>
+                      <span className="dash-alert-sep">·</span>
+                      <span className="dash-alert-desc">{a.desc}</span>
+                    </div>
+                    <span className={`dash-alert-days${a.level === 'warn' ? ' warn' : ''}`}>{a.days}</span>
+                  </div>
+                ))}
+              </div>
+            </>
           )}
         </div>
       </div>

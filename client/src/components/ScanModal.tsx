@@ -50,6 +50,8 @@ export function ScanModal({ open, onClose, onSuccess }: Props) {
   // dropdown — Start camera always opens the rear (environment) lens.
   const [hasCamera, setHasCamera] = useState(false);
   const [scanner, setScanner]     = useState<Html5Qrcode | null>(null);
+  const scannerRef                = useRef<Html5Qrcode | null>(null);
+  const firstCameraIdRef          = useRef<string | null>(null);
 
   // Matched case (set after a successful scan) + optional movement form
   const [matched, setMatched] = useState<CaseRow | null>(null);
@@ -90,6 +92,7 @@ export function ScanModal({ open, onClose, onSuccess }: Props) {
         // facingMode:'environment' (set in startScanner).  This is what
         // you want for scanning a physical QR tag; the front camera used
         // to open by mistake on phones that enumerated it first.
+        firstCameraIdRef.current = list[0]?.id || null;
         setHasCamera(true);
       })
       .catch(e => {
@@ -114,16 +117,38 @@ export function ScanModal({ open, onClose, onSuccess }: Props) {
       // Two rAFs: one for the React state update, one for the layout commit.
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
       const s = new Html5Qrcode(containerId);
+      scannerRef.current = s;
       setScanner(s);
-      const camConfig = cameraId
-        ? { deviceId: { exact: cameraId } }
-        : { facingMode: 'environment' };
-      await s.start(
-        camConfig as any,
-        { fps: 10, qrbox: { width: 240, height: 240 } },
-        onScanSuccess,
-        _onScanFailure,
-      );
+      // Scan the FULL camera frame (omitting `qrbox`) so dense ~224-char
+      // encrypted QR codes decode reliably on PC/laptop webcams as well as
+      // mobile cameras. Raise fps to 15 and allow mirrored laptop feeds.
+      const scanConfig = {
+        fps: 15,
+        disableFlip: false,
+        videoConstraints: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+      };
+      const attempts: any[] = cameraId
+        ? [{ deviceId: { exact: cameraId } }]
+        : [
+            { facingMode: 'environment' },
+            ...(firstCameraIdRef.current ? [{ deviceId: { exact: firstCameraIdRef.current } }] : []),
+            { facingMode: 'user' },
+          ];
+      let started = false;
+      let lastErr: any = null;
+      for (const camConfig of attempts) {
+        try {
+          await s.start(camConfig, scanConfig as any, onScanSuccess, _onScanFailure);
+          started = true;
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (!started) throw lastErr || new Error('Could not open any camera');
     } catch (e: any) {
       setScanError(`Failed to start camera: ${e?.message || e}. Try manual entry.`);
       setPhase('idle');
@@ -133,11 +158,13 @@ export function ScanModal({ open, onClose, onSuccess }: Props) {
 
   async function stopScanner() {
     try {
-      if (scanner) {
-        // isScanning is only on the live instance; guard via try/catch
-        try { await scanner.stop(); } catch { /* not running */ }
-        try { scanner.clear(); } catch { /* ignore */ }
+      const live = scannerRef.current || scanner;
+      if (live) {
+        try { await live.stop(); } catch { /* not running */ }
+        try { live.clear(); } catch { /* ignore */ }
       }
+      scannerRef.current = null;
+      setScanner(null);
     } catch { /* ignore */ }
   }
 
