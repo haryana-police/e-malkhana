@@ -85,7 +85,7 @@ export function MovementForm(props: Props) {
 
   const [toStatus, setToStatus]           = useState<string>(initialStatus || '');
   const [toLocation, setToLocation]       = useState<string>(initialToLocation || '');
-  const [movedBy, setMovedBy]             = useState<string>('SI Rakesh Sharma');
+  const [movedBy, setMovedBy]             = useState<string>('');
   const [purpose, setPurpose]             = useState<string>(initialPurpose || '');
   const [docRef, setDocRef]               = useState<string>('');
   const [attached, setAttached]           = useState<{ name: string; url: string } | null>(null);
@@ -183,7 +183,7 @@ export function MovementForm(props: Props) {
       fromLocation,
       toStatus,
       toLocation: finalLocation,
-      movedBy: movedBy || 'Moharrir',
+      movedBy: movedBy.trim(),
       purpose: purpose || '',
       docRef: attached?.url || docRef,
       attachedName: attached?.name,
@@ -264,7 +264,7 @@ export function MovementForm(props: Props) {
               list="mv-loc-suggestions"
               value={toLocation}
               onChange={e => setToLocation(e.target.value)}
-              placeholder="Destination (from Movement Types)"
+              placeholder="Destination (from Manage Movements)"
               required
               disabled={busy}
             />

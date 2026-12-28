@@ -5,7 +5,6 @@ import type { CaseRow, RackItem } from '../types';
 interface Props {
   cases: CaseRow[];
   racks: RackItem[];
-  onManageSections: () => void;
 }
 
 function sectionCode(sec: string): string {
@@ -18,7 +17,7 @@ function statusTone(status: string): 'urgent' | 'warn' | 'ok' {
   return 'ok';
 }
 
-export function MalkhanaLocations({ cases, racks, onManageSections }: Props) {
+export function MalkhanaLocations({ cases, racks }: Props) {
   const [selectedLoc, setSelectedLoc] = useState<string>('ALL');
   const [query, setQuery] = useState('');
 
@@ -72,14 +71,11 @@ export function MalkhanaLocations({ cases, racks, onManageSections }: Props) {
     <div className="view active" id="view-locations">
       <div className="ml-head">
         <div>
-          <h1 className="ml-title">Malkhana Locations</h1>
+          <h1 className="ml-title">Malkhana Sections</h1>
           <div className="ml-sub">
-            Select a rack, almirah, or yard to view stored case property.
+            Select a rack, almirah, or yard to view stored items, FIRs, and remaining quantities.
           </div>
         </div>
-        <button type="button" className="ml-manage-btn" onClick={onManageSections}>
-          Manage Sections
-        </button>
       </div>
 
       {/* Same Option A Accent-Top Card strip as System Settings */}

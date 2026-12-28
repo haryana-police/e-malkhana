@@ -345,6 +345,47 @@ CREATE TABLE IF NOT EXISTS sections (
 -- sort_order drives every sections listing; ties fall back to letter order.
 ALTER TABLE sections ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0;
 
+-- Per-station overrides/copies of Malkhana sections so each police station can
+-- add, rename, reorder, hide, or delete its own sections independently without
+-- affecting any other station. Falls back to seeding from sections template.
+CREATE TABLE IF NOT EXISTS station_sections (
+  owner_station TEXT NOT NULL,
+  letter        TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  active        BOOLEAN NOT NULL DEFAULT TRUE,
+  sort_order    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (owner_station, letter)
+);
+
+-- Per-station copies of item_types so each police station manages its own item
+-- types independently without affecting other stations.
+CREATE TABLE IF NOT EXISTS station_item_types (
+  id             BIGSERIAL PRIMARY KEY,
+  owner_station  TEXT NOT NULL,
+  section_letter TEXT NOT NULL,
+  name           TEXT NOT NULL,
+  sort_order     INTEGER NOT NULL DEFAULT 0,
+  active         BOOLEAN NOT NULL DEFAULT TRUE,
+  UNIQUE (owner_station, section_letter, name)
+);
+CREATE INDEX IF NOT EXISTS station_item_types_idx ON station_item_types (owner_station, section_letter, sort_order);
+
+-- Per-station copies of item_type_fields so each police station manages its own
+-- registration popup fields independently without affecting other stations.
+CREATE TABLE IF NOT EXISTS station_item_type_fields (
+  id             BIGSERIAL PRIMARY KEY,
+  owner_station  TEXT NOT NULL,
+  section_letter TEXT NOT NULL,
+  key            TEXT NOT NULL,
+  label          TEXT NOT NULL,
+  field_type     TEXT NOT NULL DEFAULT 'text',
+  options        JSONB,
+  sort_order     INTEGER NOT NULL DEFAULT 0,
+  active         BOOLEAN NOT NULL DEFAULT TRUE,
+  UNIQUE (owner_station, section_letter, key)
+);
+CREATE INDEX IF NOT EXISTS station_item_type_fields_idx ON station_item_type_fields (owner_station, section_letter, sort_order);
+
 CREATE TABLE IF NOT EXISTS item_types (
   id            BIGSERIAL PRIMARY KEY,
   section_letter TEXT NOT NULL REFERENCES sections (letter) ON DELETE CASCADE,

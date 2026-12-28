@@ -494,7 +494,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
       categoryId: '', subType: '', sectionLetter: '',
       otherMalkhanaStation: '', otherMalkhanaFir: '',
       catValues: {}, seizingOfficer,
-      quantity: '1', placeOfSeizure: '', physicalStorage: '', remarks: '',
+      quantity: '', placeOfSeizure: '', physicalStorage: '', remarks: '',
       attachments: [], sealSealed: 'Yes', sealNo: '', sealBy: '', ndpsOverride: undefined,
     }]);
   }
@@ -715,6 +715,11 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
           const combinedStorage = isOtherMalkhana && it.otherMalkhanaStation.trim()
             ? `Other Malkhana: ${it.otherMalkhanaStation.trim()}${it.otherMalkhanaFir.trim() ? ` (${it.otherMalkhanaFir.trim()})` : ''}`
             : it.physicalStorage;
+          const qtyFieldKeys = ['quantity_seized', 'net_weight', 'gross_weight', 'weight', 'quantity', 'qty', 'volume'];
+          const customQty = qtyFieldKeys
+            .map(k => (it.catValues[k] ?? '').trim())
+            .find(Boolean);
+          const resolvedQty = customQty || it.quantity.trim();
           return {
             itemType: (cat?.subTypes && it.subType) ? `${cat.label} — ${it.subType}` : (cat?.label || ''),
             sectionLetter: it.sectionLetter,
@@ -723,7 +728,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
             malkhanaSection: it.sectionLetter,
             legalSections: legalSections.map(s => lsKey(s.actCode, s.sectionNo)),
             seizingOfficer: it.seizingOfficer,
-            quantity: it.quantity,
+            quantity: resolvedQty,
             placeOfSeizure: it.placeOfSeizure,
             physicalStorage: combinedStorage,
             remarks: it.remarks,
@@ -774,30 +779,20 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
           ? { width: 'min(1120px, 95vw)', maxWidth: 1120 }
           : { width: 560, maxWidth: 560 }}
     >
-      <button type="button" className="tag-close" onClick={() => { reset(); onClose(); }} aria-label="Close">✕</button>
-
-      <div className="rc-head">
-          <h3>Register New Case Property</h3>
-          <p className="rc-sub">Step {step} of 2 — {step === 1 ? 'FIR / DD & Receipt' : 'Seized Items'}</p>
+      <div className="rc-head rc-head-compact">
+        <div className="rc-head-left">
+          <h3>Register Property</h3>
         </div>
-
-        {/* ----- stepper ----- */}
-        <div className="stepper">
-          <div className={`step ${step === 1 ? 'active' : ''} ${step > 1 ? 'done' : ''}`} onClick={() => !busy && setStep(1)}>
-            <span className="step-no">1</span> FIR / DD &amp; Receipt
-          </div>
-          <div className="step-sep" />
-          <div
-            className={`step ${step === 2 ? 'active clickable' : 'clickable'}`}
-            role="button"
-            tabIndex={busy ? -1 : 0}
-            aria-current={step === 2 ? 'step' : undefined}
-            onClick={() => { if (busy) return; if (step === 1) goNext(); else setStep(2); }}
-            onKeyDown={e => { if (busy) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (step === 1) goNext(); else setStep(2); } }}
-          >
-            <span className="step-no">2</span> Seized Items ({items.length})
-          </div>
+        <div className="rc-head-right">
+          <span className="rc-step-pill">Step {step} of 2</span>
+          <button type="button" className="tag-close rc-head-close" onClick={() => { reset(); onClose(); }} aria-label="Close">✕</button>
         </div>
+      </div>
+
+      {/* 3px progress bar replacing tall stepper tabs */}
+      <div className="rc-progress-track" aria-hidden="true">
+        <div className="rc-progress-fill" style={{ width: step === 1 ? '50%' : '100%' }} />
+      </div>
 
         {/* ============ SCROLLABLE BODY ============ */}
         <div className="rc-body">
@@ -831,21 +826,40 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                     </div>
                   </div>
 
-                  <label><span>{refLabel}</span>
+                  <label><span>{refLabel}{cmsPick ? ' 🔒 (from CMS)' : ''}</span>
                     <div className="rc-fir-row fir-typeahead" ref={firBoxRef}>
-                      <input
-                        type="text"
-                        inputMode="text"
-                        value={firNo}
-                        onChange={e => { setFirNo(e.target.value); setCmsPick(null); setFirExists(null); setFirLoaded(false); setFirOpen(true); setFirDateLocked(false); setDdDateLocked(false); if (legalSections.some(s => s.locked)) setLegalSections([]); }}
-                        onFocus={() => setFirOpen(true)}
-                        onKeyDown={onFirKeyDown}
-                        placeholder={recordType === 'DD' ? 'e.g. DD 12/2026' : 'e.g. FIR 245/2026'}
-                        autoComplete="off" spellCheck={false}
-                        role="combobox" aria-expanded={firOpen} aria-autocomplete="list" aria-controls="fir-hits"
-                      />
+                      <div className="cms-locked-wrap">
+                        <input
+                          type="text"
+                          inputMode="text"
+                          value={firNo}
+                          readOnly={Boolean(cmsPick)}
+                          className={cmsPick ? 'cms-locked-input' : undefined}
+                          onChange={e => { if (cmsPick) return; setFirNo(e.target.value); setCmsPick(null); setFirExists(null); setFirLoaded(false); setFirOpen(true); setFirDateLocked(false); setDdDateLocked(false); if (legalSections.some(s => s.locked)) setLegalSections([]); }}
+                          onFocus={() => { if (!cmsPick) setFirOpen(true); }}
+                          onKeyDown={onFirKeyDown}
+                          placeholder={recordType === 'DD' ? 'e.g. DD 12/2026' : 'e.g. FIR 245/2026'}
+                          autoComplete="off" spellCheck={false}
+                          role="combobox" aria-expanded={!cmsPick && firOpen} aria-autocomplete="list" aria-controls="fir-hits"
+                        />
+                        {cmsPick && (
+                          <button
+                            type="button"
+                            className="cms-locked-clear"
+                            title="Clear CMS selection"
+                            aria-label="Clear CMS selection"
+                            onClick={() => {
+                              setCmsPick(null); setFirNo(''); setFirExists(null); setFirLoaded(false);
+                              setFirDate(''); setFirTime(''); setDdDate(''); setDdTime('');
+                              setFirDateLocked(false); setDdDateLocked(false);
+                              if (legalSections.some(s => s.locked)) setLegalSections([]);
+                              setFirOpen(false);
+                            }}
+                          >✕</button>
+                        )}
+                      </div>
                       {lookupPill}
-                      {firOpen && (
+                      {!cmsPick && firOpen && (
                         <div className="fir-hits cms-dd-list" id="fir-hits" role="listbox">
                           {firLoading && firHits.length === 0 && <div className="fir-empty">searching CMS + this register…</div>}
                           {!firLoading && firHits.length === 0 && firNo.trim() &&
@@ -946,16 +960,32 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
               {/* --- Actual Seizure group --- */}
               <section className="rc-group">
                 <div className="rc-grid">
-                  <label>DD No. (Seizure)
+                  <label>{actualSeizureLocked ? 'DD No. (Seizure) 🔒 (from CMS)' : 'DD No. (Seizure)'}
                     <div className="rc-fir-row fir-typeahead" ref={gdBoxRef}>
-                      <input
-                        value={actualSeizureDdNo}
-                        onChange={e => { setActualSeizureDdNo(e.target.value); setGdOpen(true); setActualSeizureLocked(false); setActualSeizureTime(''); }}
-                        onFocus={() => setGdOpen(true)}
-                        placeholder="e.g. DD 12/2026 (click to pick from CMS)"
-                        autoComplete="off" spellCheck={false}
-                      />
-                      {gdOpen && (
+                      <div className="cms-locked-wrap">
+                        <input
+                          value={actualSeizureDdNo}
+                          readOnly={actualSeizureLocked}
+                          className={actualSeizureLocked ? 'cms-locked-input' : undefined}
+                          onChange={e => { if (actualSeizureLocked) return; setActualSeizureDdNo(e.target.value); setGdOpen(true); setActualSeizureLocked(false); setActualSeizureTime(''); }}
+                          onFocus={() => { if (!actualSeizureLocked) setGdOpen(true); }}
+                          placeholder="e.g. DD 12/2026 (click to pick from CMS)"
+                          autoComplete="off" spellCheck={false}
+                        />
+                        {actualSeizureLocked && (
+                          <button
+                            type="button"
+                            className="cms-locked-clear"
+                            title="Clear CMS DD selection"
+                            aria-label="Clear CMS DD selection"
+                            onClick={() => {
+                              setActualSeizureDdNo(''); setActualSeizureDate(''); setActualSeizureTime('');
+                              setActualSeizureLocked(false); setGdOpen(false);
+                            }}
+                          >✕</button>
+                        )}
+                      </div>
+                      {!actualSeizureLocked && gdOpen && (
                         <div className="fir-hits cms-dd-list" role="listbox">
                           {gdLoading && gdHits.length === 0 && <div className="fir-empty">searching CMS GD entries…</div>}
                           {!gdLoading && gdHits.length === 0 && (
@@ -1159,8 +1189,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                           <SearchableSelect
                             value={it.categoryId}
                             onChange={val => {
-                              const c = getCat(categories, val);
-                              patchItem(it.localId, { categoryId: val, subType: '', sectionLetter: c?.sectionLetter || it.sectionLetter, catValues: {} });
+                              patchItem(it.localId, { categoryId: val, subType: '', catValues: {} });
                             }}
                             options={(categories || []).map(c => ({ value: c.id, label: c.label }))}
                             placeholder="— select category —"

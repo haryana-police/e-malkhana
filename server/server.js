@@ -498,7 +498,9 @@ function withFreshSectionName(c, db) {
   const m = String(c.section || '').match(/PART ([A-Z]{1,2})/i);
   if (m) {
     const letter = m[1].toUpperCase();
-    const s = (db.sections || []).find(x => x.letter === letter);
+    const owner = String(c.ownerStation || '').trim();
+    const stRows = owner && _stationSectionsCache.has(owner) ? _stationSectionsCache.get(owner) : null;
+    const s = (stRows && stRows.find(x => x.letter === letter)) || (db.sections || []).find(x => x.letter === letter);
     if (s) { c.sectionName = s.name; c.sectionLetter = letter; return c; }
   }
   // Fallback: section was deleted. Keep the stored name (or letter) so the
@@ -604,41 +606,65 @@ function scanAlerts() {
   const out = [];
 
   for (const c of allCases()) {
-    // FSL overdue
-    if (c.status === 'With FSL') {
-      const fslMove = [...db.movements].reverse().find(m => m.caseId === c.id && m.toLocation.toLowerCase().includes('fsl'));
-      if (fslMove) {
-        const days = daysBetween(fslMove.timestamp);
-        if (days > cfg.fslDays) {
-          out.push({
-            level: 'urgent',
-            title: `${c.id} — FSL report pending ${days} days`,
-            desc:  `Sent to ${fslMove.toLocation} on ${fslMove.timestamp.slice(0,10)}. Threshold: ${cfg.fslDays} days.`,
-            days:  `+${days - cfg.fslDays} days over`,
-            category: 'fsl',
-            caseId: c.id,
-          });
-        }
-      }
-    }
-    // Expert opinion overdue
-    if (c.status === 'Expert Opinion Pending') {
-      const move = [...db.movements].reverse().find(m => m.caseId === c.id);
-      const days = daysBetween(move.timestamp);
-      if (days > cfg.expertDays) {
+    // Helper: push an overdue alert for either the main item or a specific split
+    const checkStatusOverdue = (status, sinceIso, toLocation, labelSuffix) => {
+      if (!sinceIso) return;
+      const days = daysBetween(sinceIso);
+      const tag = labelSuffix ? `${c.id} (${labelSuffix})` : c.id;
+      if (status === 'With FSL' && days > cfg.fslDays) {
         out.push({
           level: 'urgent',
-          title: `${c.id} — Expert opinion pending ${days} days`,
-          desc:  `Sent to ${move.toLocation} on ${move.timestamp.slice(0,10)} for opinion. Threshold: ${cfg.expertDays} days.`,
+          title: `${tag} — FSL report pending ${days} days`,
+          desc:  `Sent to ${toLocation || 'FSL'} on ${String(sinceIso).slice(0,10)}. Threshold: ${cfg.fslDays} days.`,
+          days:  `+${days - cfg.fslDays} days over`,
+          category: 'fsl',
+          caseId: c.id,
+        });
+      } else if (status === 'Expert Opinion Pending' && days > cfg.expertDays) {
+        out.push({
+          level: 'urgent',
+          title: `${tag} — Expert opinion pending ${days} days`,
+          desc:  `Sent to ${toLocation || 'Expert'} on ${String(sinceIso).slice(0,10)} for opinion. Threshold: ${cfg.expertDays} days.`,
           days:  `+${days - cfg.expertDays} days over`,
           category: 'expert',
           caseId: c.id,
         });
+      } else if (status === 'In Court' && days > cfg.courtDays) {
+        out.push({
+          level: 'warn',
+          title: `${tag} — Court order / disposal pending ${days} days`,
+          desc:  `In Court since ${String(sinceIso).slice(0,10)}. Threshold: ${cfg.courtDays} days.`,
+          days:  `+${days - cfg.courtDays} days over`,
+          category: 'court',
+          caseId: c.id,
+        });
       }
+    };
+
+    // 1) Check main branch
+    const mainMoves = (db.movements || [])
+      .filter(m => m.caseId === c.id && !m.splitId)
+      .sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''));
+    if (c.status === 'With FSL') {
+      const fslMove = mainMoves.find(m => String(m.toLocation || '').toLowerCase().includes('fsl')) || mainMoves[0];
+      if (fslMove) checkStatusOverdue('With FSL', fslMove.timestamp, fslMove.toLocation, '');
+    } else if (c.status === 'Expert Opinion Pending') {
+      const move = mainMoves[0];
+      if (move) checkStatusOverdue('Expert Opinion Pending', move.timestamp, move.toLocation, '');
+    } else if (c.status === 'In Court') {
+      const courtMove = mainMoves.find(m => m.status === 'In Court') || mainMoves[0];
+      checkStatusOverdue('In Court', courtMove?.timestamp || c.createdAt, courtMove?.toLocation || 'Court', '');
     }
-    // Court / disposal overdue
-    if (c.status === 'In Court' && daysBetween(c.createdAt) > cfg.courtDays) {
-      // Synthetic: not part of seed, but the engine handles it generically.
+
+    // 2) Check every split branch independently using its latest movement
+    const caseSplits = (db.splits || []).filter(s => s.caseId === c.id || s.itemId === c.id);
+    for (const sp of caseSplits) {
+      const sm = (db.movements || [])
+        .filter(m => m.splitId === sp.id)
+        .sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''));
+      const latest = sm[0];
+      if (!latest || !latest.status) continue;
+      checkStatusOverdue(latest.status, latest.timestamp, latest.toLocation, sp.title || `Split #${sp.id}`);
     }
   }
 
@@ -839,7 +865,7 @@ function visibleCaseToReq(c, req) {
   return owner.toLowerCase() === station.toLowerCase();
 }
 
-app.get('/api/dashboard', (req, res) => {
+app.get('/api/dashboard', async (req, res, next) => { try {
   const db = getDb();
   const scopedCases = allCases().filter(c => visibleCaseToReq(c, req));
   const scopedIds = new Set(scopedCases.map(c => c.id));
@@ -850,9 +876,7 @@ app.get('/api/dashboard', (req, res) => {
     const letter = String(c.section || '').replace(/^PART\s+/i, '').trim();
     if (letter) countsBySec.set(letter, (countsBySec.get(letter) || 0) + 1);
   }
-  const activeSections = (db.sections || [])
-    .filter(s => s.active !== false)
-    .map(s => ({ ...s, count: countsBySec.get(String(s.letter || '').replace(/^PART\s+/i, '').trim()) || 0 }));
+  const activeSections = await getStationSectionsForReq(req, { activeOnly: true, scopedCases });
 
   const stats = {
     totalProperty:   scopedCases.length,
@@ -887,7 +911,7 @@ app.get('/api/dashboard', (req, res) => {
     recentMovements: scopedMovements,
     priorityAlerts: scopedAlerts,
   });
-});
+} catch (e) { next(e); } });
 
 app.get('/api/cases', (req, res) => {
   res.json(allCases().filter(c => visibleCaseToReq(c, req)));
@@ -922,7 +946,7 @@ async function createOneCase(req, body) {
   for (const k of required) if (!body[k]) { const e = new Error(`missing field: ${k}`); e.status = 400; throw e; }
 
   const secLetter = String(body.section || '').trim().replace(/^PART\s+/i, '').toUpperCase();
-  const section = secLetter ? db_sectionByLetter(secLetter) : null;
+  const section = secLetter ? db_sectionByLetter(secLetter, sectionOwnerKey(req)) : null;
   const rawFir = String(body.firOrDd || body.firNo || '').trim();
   const cleanFir = (rawFir && rawFir !== 'FIR' && rawFir !== 'DD' && rawFir !== 'FIR ' && rawFir !== 'DD ') ? rawFir : '';
   const itemId = body.itemId || await nextMalkhanaSrNo();
@@ -1368,11 +1392,18 @@ app.patch('/api/cases/:id', async (req, res, next) => {
       const arr = Array.isArray(patch.legalSections) ? patch.legalSections : [];
       const secs = [], tits = [];
       for (const raw of arr) {
-        const secNo = String(raw).replace(/^BNS\s+/i, '').trim();
-        const hit = db_bnsSectionByNo(secNo);
-        if (!hit) { const e = new Error(`unknown BNS section: ${raw}`); e.status = 400; throw e; }
-        secs.push(hit.sectionNo);
-        tits.push(hit.title);
+        const trimmed = String(raw || '').trim();
+        if (!trimmed) continue;
+        const hit = db_legalSectionByKey(trimmed);
+        if (hit) {
+          secs.push(`${hit.actCode}:${hit.sectionNo}`);
+          tits.push(hit.title);
+        } else {
+          // Allow custom / Act-prefixed sections (e.g. BNSS:9, NDPS:20, ARMS:25).
+          const parsed = parseLegalKey(trimmed);
+          secs.push(parsed ? `${parsed.actCode}:${parsed.sectionNo}` : trimmed);
+          tits.push('');
+        }
       }
       newLegalSections = secs;
       newLegalSectionsTitles = tits;
@@ -1384,11 +1415,16 @@ app.patch('/api/cases/:id', async (req, res, next) => {
         newLegalSection = null;
         newLegalSectionTitle = null;
       } else {
-        const secNo = String(raw).replace(/^BNS\s+/i, '').trim();
-        const hit = db_bnsSectionByNo(secNo);
-        if (!hit) { const e = new Error(`unknown BNS section: ${raw}`); e.status = 400; throw e; }
-        newLegalSection = hit.sectionNo;
-        newLegalSectionTitle = hit.title;
+        const trimmed = String(raw).trim();
+        const hit = db_legalSectionByKey(trimmed);
+        if (hit) {
+          newLegalSection = `${hit.actCode}:${hit.sectionNo}`;
+          newLegalSectionTitle = hit.title;
+        } else {
+          const parsed = parseLegalKey(trimmed);
+          newLegalSection = parsed ? `${parsed.actCode}:${parsed.sectionNo}` : trimmed;
+          newLegalSectionTitle = '';
+        }
       }
     }
 
@@ -1674,9 +1710,13 @@ app.delete('/api/cases/:id', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-function db_sectionByLetter(letter) {
-  const db = getDb();
+function db_sectionByLetter(letter, ownerKey = null) {
   const l = String(letter).toUpperCase();
+  if (ownerKey && _stationSectionsCache.has(ownerKey)) {
+    const hit = _stationSectionsCache.get(ownerKey).find(s => s.letter === l);
+    if (hit) return hit;
+  }
+  const db = getDb();
   return db.sections.find(s => s.letter === l);
 }
 function db_bnsSectionByNo(no) {
@@ -2588,24 +2628,103 @@ app.delete('/api/movement-types/:id', async (req, res, next) => {
 //                       default when no `active` param is supplied)
 //   - active=all     → active + deactivated (the manager uses this)
 // Returns ItemType[] = { id, sectionLetter, name, sortOrder, active, caseCount }
-app.get('/api/item-types', (req, res) => {
-  const db = getDb();
-  const section = String(req.query.section || 'all').toUpperCase();
-  const wantActive = String(req.query.active || 'true').toLowerCase();
-  let rows = db.itemTypes || [];
-  if (section !== 'ALL') rows = rows.filter(t => t.sectionLetter === section);
-  if (wantActive === 'all') {
-    // keep all
-  } else {
-    const want = wantActive === 'false' ? false : true;
-    rows = rows.filter(t => !!t.active === want);
-  }
-  rows = [...rows].sort((a, b) =>
-    a.sectionLetter === b.sectionLetter
-      ? (a.sortOrder || 0) - (b.sortOrder || 0) || a.name.localeCompare(b.name)
-      : a.sectionLetter.localeCompare(b.sectionLetter)
+// ============================================================================
+// PER-STATION ITEM TYPES
+// Each police station owns its own copy in `station_item_types`, seeded from
+// the global `item_types` template on first access for that station.
+// ============================================================================
+let _stationItemTypesReady = false;
+
+async function ensureStationItemTypesTable() {
+  if (_stationItemTypesReady) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS station_item_types (
+      id             BIGSERIAL PRIMARY KEY,
+      owner_station  TEXT NOT NULL,
+      section_letter TEXT NOT NULL,
+      name           TEXT NOT NULL,
+      sort_order     INTEGER NOT NULL DEFAULT 0,
+      active         BOOLEAN NOT NULL DEFAULT TRUE,
+      UNIQUE (owner_station, section_letter, name)
+    )
+  `);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS station_item_types_idx
+    ON station_item_types (owner_station, section_letter, sort_order)
+  `);
+  _stationItemTypesReady = true;
+}
+
+async function ensureStationItemTypesSeeded(ownerKey) {
+  await ensureStationItemTypesTable();
+  const existing = await pool.query(
+    `SELECT COUNT(*)::int AS cnt FROM station_item_types WHERE owner_station = $1`,
+    [ownerKey]
   );
-  res.json(rows);
+  if (existing.rows[0].cnt > 0) return;
+  const template = (getDb().itemTypes || []);
+  for (const t of template) {
+    await pool.query(
+      `INSERT INTO station_item_types (owner_station, section_letter, name, sort_order, active)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (owner_station, section_letter, name) DO NOTHING`,
+      [ownerKey, String(t.sectionLetter).toUpperCase(), t.name, t.sortOrder || 0, t.active !== false]
+    );
+  }
+}
+
+function itemTypeCaseCountsForReq(req) {
+  const cases = (getDb().cases || []).filter(c => visibleCaseToReq(c, req));
+  const byName = new Map();
+  for (const c of cases) {
+    const sec = String(c.section || '').replace(/^PART\s+/i, '').trim().toUpperCase();
+    const nm = String(c.itemType || '').trim().toLowerCase();
+    if (!nm) continue;
+    const key = `${sec}|${nm}`;
+    byName.set(key, (byName.get(key) || 0) + 1);
+    const bare = nm.includes('—') ? nm.split('—').pop().trim() : nm;
+    if (bare !== nm) {
+      const bKey = `${sec}|${bare}`;
+      byName.set(bKey, (byName.get(bKey) || 0) + 1);
+    }
+  }
+  return byName;
+}
+
+async function getStationItemTypesForReq(req, { section = 'ALL', wantActive = 'true' } = {}) {
+  const ownerKey = sectionOwnerKey(req);
+  await ensureStationItemTypesSeeded(ownerKey);
+  const params = [ownerKey];
+  const where = ['owner_station = $1'];
+  if (section !== 'ALL') {
+    params.push(section);
+    where.push(`section_letter = $${params.length}`);
+  }
+  if (wantActive !== 'all') {
+    params.push(wantActive === 'false' ? false : true);
+    where.push(`active = $${params.length}`);
+  }
+  const { rows } = await pool.query(
+    `SELECT id::int AS id, section_letter AS "sectionLetter", name, sort_order AS "sortOrder", active
+     FROM station_item_types
+     WHERE ${where.join(' AND ')}
+     ORDER BY section_letter, sort_order, name`,
+    params
+  );
+  const counts = itemTypeCaseCountsForReq(req);
+  return rows.map(r => ({
+    ...r,
+    caseCount: counts.get(`${String(r.sectionLetter).toUpperCase()}|${String(r.name).trim().toLowerCase()}`) || 0,
+  }));
+}
+
+app.get('/api/item-types', async (req, res, next) => {
+  try {
+    const section = String(req.query.section || 'all').toUpperCase();
+    const wantActive = String(req.query.active || 'true').toLowerCase();
+    const rows = await getStationItemTypesForReq(req, { section, wantActive });
+    res.json(rows);
+  } catch (e) { next(e); }
 });
 
 // ---------------------------------------------------------------------------
@@ -2619,43 +2738,127 @@ app.get('/api/sections/meta', async (_req, res, next) => {
   try { res.json(await getSectionMeta()); } catch (e) { next(e); }
 });
 
-// GET /api/item-type-fields?section=A  -> popup field definitions for a
-// section (Narcotics = A, Weapons = B, ...).  Returns active ones first.
+// ============================================================================
+// PER-STATION ITEM TYPE FIELDS (Form Builder popup fields)
+// Each police station owns its own copy in station_item_type_fields, seeded
+// from the global item_type_fields template on first access for that station.
+// ============================================================================
+let _stationItemTypeFieldsReady = false;
+
+async function ensureStationItemTypeFieldsTable() {
+  if (_stationItemTypeFieldsReady) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS station_item_type_fields (
+      id             BIGSERIAL PRIMARY KEY,
+      owner_station  TEXT NOT NULL,
+      section_letter TEXT NOT NULL,
+      key            TEXT NOT NULL,
+      label          TEXT NOT NULL,
+      field_type     TEXT NOT NULL DEFAULT 'text',
+      options        JSONB,
+      sort_order     INTEGER NOT NULL DEFAULT 0,
+      active         BOOLEAN NOT NULL DEFAULT TRUE,
+      UNIQUE (owner_station, section_letter, key)
+    )
+  `);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS station_item_type_fields_idx
+    ON station_item_type_fields (owner_station, section_letter, sort_order)
+  `);
+  _stationItemTypeFieldsReady = true;
+}
+
+async function ensureStationItemTypeFieldsSeeded(ownerKey, letter) {
+  await ensureStationItemTypeFieldsTable();
+  const check = await pool.query(
+    `SELECT COUNT(*)::int AS cnt FROM station_item_type_fields WHERE owner_station = $1 AND section_letter = $2`,
+    [ownerKey, letter]
+  );
+  if (check.rows[0].cnt > 0) return;
+  const template = await getItemTypeFields(letter);
+  for (const f of template) {
+    await pool.query(
+      `INSERT INTO station_item_type_fields (owner_station, section_letter, key, label, field_type, options, sort_order, active)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
+       ON CONFLICT (owner_station, section_letter, key) DO NOTHING`,
+      [ownerKey, letter, f.key, f.label, f.fieldType || 'text', f.options ? JSON.stringify(f.options) : null, f.sortOrder ?? 0, f.active !== false]
+    );
+  }
+}
+
+function mapStationField(r) {
+  return {
+    id: Number(r.id),
+    sectionLetter: r.section_letter,
+    key: r.key,
+    label: r.label,
+    fieldType: r.field_type,
+    options: r.options || undefined,
+    sortOrder: Number(r.sort_order) || 0,
+    active: r.active !== false,
+  };
+}
+
+// GET /api/item-type-fields?section=A  -> per-station popup field definitions
 app.get('/api/item-type-fields', async (req, res, next) => {
   try {
+    const ownerKey = sectionOwnerKey(req);
     const letter = String(req.query.section || '').toUpperCase().trim();
-    if (!/^[A-Z]{1,2}$/.test(letter)) { const e = new Error('section is required (A–E)'); e.status = 400; throw e; }
-    res.json(await getItemTypeFields(letter));
+    if (!/^[A-Z]{1,2}$/.test(letter)) { const e = new Error('section is required (A–Z)'); e.status = 400; throw e; }
+    await ensureStationItemTypeFieldsSeeded(ownerKey, letter);
+    const { rows } = await pool.query(
+      `SELECT id, section_letter, key, label, field_type, options, sort_order, active
+       FROM station_item_type_fields
+       WHERE owner_station = $1 AND section_letter = $2
+       ORDER BY sort_order, id`,
+      [ownerKey, letter]
+    );
+    res.json(rows.map(mapStationField));
   } catch (e) { next(e); }
 });
 
-// POST /api/item-type-fields  { section, label, fieldType?, options?, sortOrder?, active?, key? }
-//   upsert a popup field definition for a section (Form Builder add/edit).
+// POST /api/item-type-fields  -> upsert per-station popup field definition
 app.post('/api/item-type-fields', async (req, res, next) => {
   try {
+    const ownerKey = sectionOwnerKey(req);
     const body = req.body || {};
     const section = String(body.section || '').toUpperCase().trim();
     if (!/^[A-Z]{1,2}$/.test(section)) { const e = new Error('section must be 1-2 letters A-Z'); e.status = 400; throw e; }
-    if (!db_sectionByLetter(section)) { const e = new Error(`unknown section: ${section}`); e.status = 400; throw e; }
+    const stationSecs = await ensureStationSectionsSeeded(ownerKey);
+    if (!stationSecs.some(s => s.letter === section)) { const e = new Error(`unknown section: ${section}`); e.status = 400; throw e; }
     if (!body.label || !String(body.label).trim()) { const e = new Error('label is required'); e.status = 400; throw e; }
-    const f = await upsertItemTypeField(section, {
-      key: body.key, label: String(body.label).trim(),
-      fieldType: body.fieldType || 'text',
-      options: Array.isArray(body.options) ? body.options.map(String) : undefined,
-      sortOrder: body.sortOrder, active: body.active,
-    });
-    await auditMm(req, 'section.fields', section, `Saved popup field "${f.label}" for Part ${section}`);
+    await ensureStationItemTypeFieldsSeeded(ownerKey, section);
+    const label = String(body.label).trim();
+    const key = (body.key || label.toLowerCase().replace(/[^a-z0-9]+/g, '_')).slice(0, 60);
+    const { rows } = await pool.query(
+      `INSERT INTO station_item_type_fields (owner_station, section_letter, key, label, field_type, options, sort_order, active)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
+       ON CONFLICT (owner_station, section_letter, key) DO UPDATE
+         SET label = EXCLUDED.label, field_type = EXCLUDED.field_type,
+             options = EXCLUDED.options, sort_order = EXCLUDED.sort_order, active = EXCLUDED.active
+       RETURNING id, section_letter, key, label, field_type, options, sort_order, active`,
+      [ownerKey, section, key, label, body.fieldType || 'text',
+       Array.isArray(body.options) ? JSON.stringify(body.options.map(String)) : null,
+       body.sortOrder ?? 0, body.active !== false]
+    );
+    const f = mapStationField(rows[0]);
+    await auditMm(req, 'section.fields', section, `Saved popup field "${f.label}" for Part ${section} (${ownerKey})`);
     res.status(201).json(f);
   } catch (e) { next(e); }
 });
 
-// DELETE /api/item-type-fields/:id
+// DELETE /api/item-type-fields/:id  -> delete per-station popup field
 app.delete('/api/item-type-fields/:id', async (req, res, next) => {
   try {
+    const ownerKey = sectionOwnerKey(req);
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) { const e = new Error('invalid id'); e.status = 400; throw e; }
-    await deleteItemTypeField(id);
-    await auditMm(req, 'section.fields', String(id), `Deleted popup field #${id}`);
+    await ensureStationItemTypeFieldsTable();
+    await pool.query(
+      `DELETE FROM station_item_type_fields WHERE id = $1 AND owner_station = $2`,
+      [id, ownerKey]
+    );
+    await auditMm(req, 'section.fields', String(id), `Deleted popup field #${id} (${ownerKey})`);
     res.json({ id, deleted: true });
   } catch (e) { next(e); }
 });
@@ -2963,6 +3166,7 @@ app.post('/api/case-property', async (req, res, next) => {
 //   - name must be unique within the section (UNIQUE constraint + guard)
 app.post('/api/item-types', async (req, res, next) => {
   try {
+    const ownerKey = sectionOwnerKey(req);
     const body = req.body || {};
     const sectionLetter = String(body.sectionLetter || '').toUpperCase().trim();
     const name = String(body.name || '').trim();
@@ -2970,109 +3174,121 @@ app.post('/api/item-types', async (req, res, next) => {
       const e = new Error('sectionLetter must be 1-2 letters A-Z'); e.status = 400; throw e;
     }
     if (!name) { const e = new Error('name is required'); e.status = 400; throw e; }
-    if (!db_sectionByLetter(sectionLetter)) {
+    const stationSecs = await ensureStationSectionsSeeded(ownerKey);
+    if (!stationSecs.some(s => s.letter === sectionLetter)) {
       const e = new Error(`unknown section: ${sectionLetter}`); e.status = 400; throw e;
     }
-    const existing = (getDb().itemTypes || []).filter(t => t.sectionLetter === sectionLetter);
-    if (existing.some(t => t.name.toLowerCase() === name.toLowerCase())) {
+    await ensureStationItemTypesSeeded(ownerKey);
+    const existingRes = await pool.query(
+      `SELECT id::int AS id, name, sort_order AS "sortOrder"
+       FROM station_item_types
+       WHERE owner_station = $1 AND section_letter = $2`,
+      [ownerKey, sectionLetter]
+    );
+    if (existingRes.rows.some(t => t.name.toLowerCase() === name.toLowerCase())) {
       const e = new Error(`"${name}" already exists in Part ${sectionLetter}`); e.status = 409; throw e;
     }
-    // Auto-assign the next sort_order so a freshly-added type lands at the
-    // bottom of its section list.
-    const maxSort = existing.reduce((m, t) => Math.max(m, t.sortOrder || 0), 0);
-    const toInsert = {
-      sectionLetter,
-      name,
-      sortOrder: Number.isInteger(body.sortOrder) ? body.sortOrder : maxSort + 10,
-    };
-    let created;
-    await mutate(d => {
-      const nextId = (d.itemTypes || []).reduce((m, t) => Math.max(m, t.id || 0), 0) + 1;
-      created = { id: nextId, active: true, caseCount: 0, ...toInsert };
-      d.itemTypes = [...(d.itemTypes || []), created];
-    });
-    created = db_itemTypeById(created.id);
-    if (!created) { const e = new Error('item type not found after create'); e.status = 500; throw e; }
-    await auditMm(req, 'itemtype.create', `${sectionLetter}:${created.id}`, `Added item type "${name}" to Part ${sectionLetter}`);
+    const maxSort = existingRes.rows.reduce((m, t) => Math.max(m, t.sortOrder || 0), 0);
+    const sortOrder = Number.isInteger(body.sortOrder) ? body.sortOrder : maxSort + 10;
+    const ins = await pool.query(
+      `INSERT INTO station_item_types (owner_station, section_letter, name, sort_order, active)
+       VALUES ($1, $2, $3, $4, TRUE)
+       RETURNING id::int AS id, section_letter AS "sectionLetter", name, sort_order AS "sortOrder", active`,
+      [ownerKey, sectionLetter, name, sortOrder]
+    );
+    const created = { ...ins.rows[0], caseCount: 0 };
+    await auditMm(req, 'itemtype.create', `${sectionLetter}:${created.id}`, `Added item type "${name}" to Part ${sectionLetter} (${ownerKey})`);
     res.status(201).json(created);
   } catch (e) { next(e); }
 });
 
-// PATCH /api/item-types/:id  { name?, sortOrder?, active? }
-//   - rename, reorder, or (soft) de/activate an item type
-//   - refuses to deactivate (active=false) a type still used by >=1 case —
-//     that would orphan the register dropdown for those cases.  The
-//     manager instead surfaces the "N cases" count as a warning.
 app.patch('/api/item-types/:id', async (req, res, next) => {
   try {
+    const ownerKey = sectionOwnerKey(req);
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) { const e = new Error('invalid id'); e.status = 400; throw e; }
-    const body = req.body || {};
-    const t = db_itemTypeById(id);
+    await ensureStationItemTypesSeeded(ownerKey);
+    const curRes = await pool.query(
+      `SELECT id::int AS id, section_letter AS "sectionLetter", name, sort_order AS "sortOrder", active
+       FROM station_item_types
+       WHERE id = $1 AND owner_station = $2`,
+      [id, ownerKey]
+    );
+    const t = curRes.rows[0];
     if (!t) { const e = new Error('item type not found'); e.status = 404; throw e; }
-    const patch = {};
+    const counts = itemTypeCaseCountsForReq(req);
+    const tCount = counts.get(`${String(t.sectionLetter).toUpperCase()}|${String(t.name).trim().toLowerCase()}`) || 0;
+
+    const body = req.body || {};
+    let nextName = t.name;
+    let nextSort = t.sortOrder || 0;
+    let nextActive = t.active !== false;
+    const changes = [];
+
     if (body.name !== undefined) {
       const name = String(body.name).trim();
       if (!name) { const e = new Error('name cannot be empty'); e.status = 400; throw e; }
-      const clash = (getDb().itemTypes || []).some(x =>
-        x.id !== id && x.sectionLetter === t.sectionLetter && x.name.toLowerCase() === name.toLowerCase());
-      if (clash) { const e = new Error(`"${name}" already exists in Part ${t.sectionLetter}`); e.status = 409; throw e; }
-      patch.name = name;
+      const clashRes = await pool.query(
+        `SELECT 1 FROM station_item_types
+         WHERE owner_station = $1 AND section_letter = $2 AND LOWER(name) = LOWER($3) AND id <> $4`,
+        [ownerKey, t.sectionLetter, name, id]
+      );
+      if (clashRes.rows.length > 0) { const e = new Error(`"${name}" already exists in Part ${t.sectionLetter}`); e.status = 409; throw e; }
+      if (name !== t.name) changes.push(`name: "${t.name}" → "${name}"`);
+      nextName = name;
     }
     if (body.sortOrder !== undefined) {
       const so = Number(body.sortOrder);
       if (!Number.isInteger(so) || so < 0) { const e = new Error('sortOrder must be a non-negative integer'); e.status = 400; throw e; }
-      patch.sortOrder = so;
+      nextSort = so;
     }
     if (body.active !== undefined) {
       const active = !!body.active;
-      if (!active && (t.caseCount || 0) > 0) {
-        const e = new Error(`cannot deactivate — ${t.caseCount} case(s) still use "${t.name}". Move or reassign them first.`);
-        e.status = 409; e.payload = { caseCount: t.caseCount }; throw e;
+      if (!active && tCount > 0) {
+        const e = new Error(`cannot deactivate — ${tCount} case(s) still use "${t.name}". Move or reassign them first.`);
+        e.status = 409; e.payload = { caseCount: tCount }; throw e;
       }
-      patch.active = active;
+      nextActive = active;
     }
-    if (Object.keys(patch).length === 0) {
+    if (body.name === undefined && body.sortOrder === undefined && body.active === undefined) {
       const e = new Error('no editable fields supplied'); e.status = 400; throw e;
     }
-    const changes = [];
-    await mutate(d => {
-      const x = d.itemTypes.find(y => y.id === id);
-      if (!x) { const e = new Error('item type not found'); e.status = 404; throw e; }
-      if (patch.name !== undefined && x.name !== patch.name) { changes.push(`name: "${x.name}" → "${patch.name}"`); x.name = patch.name; }
-      if (patch.sortOrder !== undefined) { x.sortOrder = patch.sortOrder; }
-      if (patch.active !== undefined) { x.active = patch.active; }
-    });
-    const updated = db_itemTypeById(id);
+    const upd = await pool.query(
+      `UPDATE station_item_types
+       SET name = $3, sort_order = $4, active = $5
+       WHERE id = $1 AND owner_station = $2
+       RETURNING id::int AS id, section_letter AS "sectionLetter", name, sort_order AS "sortOrder", active`,
+      [id, ownerKey, nextName, nextSort, nextActive]
+    );
+    const updated = { ...upd.rows[0], caseCount: counts.get(`${String(t.sectionLetter).toUpperCase()}|${String(nextName).trim().toLowerCase()}`) || 0 };
     const summary = changes.length ? changes.join('; ') : (body.active !== undefined ? `active → ${updated.active}` : '(no-op)');
-    await auditMm(req, 'itemtype.update', `${t.sectionLetter}:${id}`, `Edited item type in Part ${t.sectionLetter}: ${summary}`);
+    await auditMm(req, 'itemtype.update', `${t.sectionLetter}:${id}`, `Edited item type in Part ${t.sectionLetter} (${ownerKey}): ${summary}`);
     res.json(updated);
   } catch (e) { next(e); }
 });
 
-// DELETE /api/item-types/:id
-//   - HARD delete, but guarded: refuses if any case still points at it
-//     (the manager also prevents deactivation of in-use types, and offers
-//     reassignment before delete).  On success, FK ON DELETE SET NULL
-//     semantics are emulated by nulling item_type_id on linked cases so
-//     historical rows never error on a missing FK.
 app.delete('/api/item-types/:id', async (req, res, next) => {
   try {
+    const ownerKey = sectionOwnerKey(req);
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) { const e = new Error('invalid id'); e.status = 400; throw e; }
-    const t = db_itemTypeById(id);
+    await ensureStationItemTypesSeeded(ownerKey);
+    const curRes = await pool.query(
+      `SELECT id::int AS id, section_letter AS "sectionLetter", name
+       FROM station_item_types
+       WHERE id = $1 AND owner_station = $2`,
+      [id, ownerKey]
+    );
+    const t = curRes.rows[0];
     if (!t) { const e = new Error('item type not found'); e.status = 404; throw e; }
-    if ((t.caseCount || 0) > 0) {
-      const e = new Error(`cannot delete — ${t.caseCount} case(s) still use "${t.name}". Reassign them first.`);
-      e.status = 409; e.payload = { caseCount: t.caseCount }; throw e;
+    const counts = itemTypeCaseCountsForReq(req);
+    const tCount = counts.get(`${String(t.sectionLetter).toUpperCase()}|${String(t.name).trim().toLowerCase()}`) || 0;
+    if (tCount > 0) {
+      const e = new Error(`cannot delete — ${tCount} case(s) still use "${t.name}". Reassign them first.`);
+      e.status = 409; e.payload = { caseCount: tCount }; throw e;
     }
-    // Null any case links BEFORE removing the row (defence-in-depth; the
-    // constraint is RESTRICT so this must happen first).
-    await mutate(d => {
-      for (const c of d.cases) if (c.itemTypeId === id) c.itemTypeId = undefined;
-      d.itemTypes = (d.itemTypes || []).filter(x => x.id !== id);
-    });
-    await auditMm(req, 'itemtype.delete', `${t.sectionLetter}:${id}`, `Removed item type "${t.name}" from Part ${t.sectionLetter}`);
+    await pool.query(`DELETE FROM station_item_types WHERE id = $1 AND owner_station = $2`, [id, ownerKey]);
+    await auditMm(req, 'itemtype.delete', `${t.sectionLetter}:${id}`, `Removed item type "${t.name}" from Part ${t.sectionLetter} (${ownerKey})`);
     res.json({ id, sectionLetter: t.sectionLetter, name: t.name, deleted: true });
   } catch (e) { next(e); }
 });
@@ -3083,152 +3299,242 @@ app.delete('/api/item-types/:id', async (req, res, next) => {
 // Default: only active sections (the dropdowns the MM uses should never
 // include deactivated rows; the admin section manager sets the filter to
 // `all` to see every row).
-app.get('/api/sections', (req, res) => {
-  const db = getDb();
-  const all = db.sections || [];
-  const want = String(req.query.active || 'true').toLowerCase();
-  if (want === 'all') return res.json(all);
-  const filter = want === 'false' ? false : true;
-  res.json(all.filter(s => !!s.active === filter));
+// ============================================================================
+// PER-STATION MALKHANA SECTIONS
+// Each police station owns its own copy of sections in `station_sections`.
+// On a station's first access, it is seeded from the global `sections` template
+// so existing stations immediately see the same starting list.
+// Changes (add / rename / reorder / active / delete) affect ONLY that station.
+// ============================================================================
+const _stationSectionsCache = new Map(); // ownerKey -> Array<{ letter, name, active, sortOrder }>
+let _stationSectionsReady = false;
+
+function sectionOwnerKey(req) {
+  const { isDevAdmin, station } = reqOwnerScope(req);
+  if (isDevAdmin) return 'DEV-SANDBOX';
+  return station || '__GLOBAL__';
+}
+
+const sortSectionRows = (rows) => rows.slice().sort((a, b) =>
+  (a.sortOrder || 0) - (b.sortOrder || 0) ||
+  a.letter.length - b.letter.length ||
+  a.letter.localeCompare(b.letter)
+);
+
+async function ensureStationSectionsTable() {
+  if (_stationSectionsReady) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS station_sections (
+      owner_station TEXT NOT NULL,
+      letter        TEXT NOT NULL,
+      name          TEXT NOT NULL,
+      active        BOOLEAN NOT NULL DEFAULT TRUE,
+      sort_order    INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (owner_station, letter)
+    )
+  `);
+  _stationSectionsReady = true;
+}
+
+async function ensureStationSectionsSeeded(ownerKey) {
+  await ensureStationSectionsTable();
+  const { rows } = await pool.query(
+    `SELECT letter, name, active, sort_order AS "sortOrder"
+     FROM station_sections
+     WHERE owner_station = $1
+     ORDER BY sort_order, length(letter), letter`,
+    [ownerKey]
+  );
+  if (rows.length > 0) {
+    const sorted = sortSectionRows(rows);
+    _stationSectionsCache.set(ownerKey, sorted);
+    return sorted;
+  }
+  const template = (getDb().sections || []);
+  for (const s of template) {
+    await pool.query(
+      `INSERT INTO station_sections (owner_station, letter, name, active, sort_order)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (owner_station, letter) DO NOTHING`,
+      [ownerKey, s.letter, s.name, s.active !== false, s.sortOrder || 0]
+    );
+  }
+  const seeded = await pool.query(
+    `SELECT letter, name, active, sort_order AS "sortOrder"
+     FROM station_sections
+     WHERE owner_station = $1
+     ORDER BY sort_order, length(letter), letter`,
+    [ownerKey]
+  );
+  const sorted = sortSectionRows(seeded.rows);
+  _stationSectionsCache.set(ownerKey, sorted);
+  return sorted;
+}
+
+function sectionCountsForReq(req, preScopedCases) {
+  const cases = preScopedCases || (getDb().cases || []).filter(c => visibleCaseToReq(c, req));
+  const map = new Map();
+  for (const c of cases) {
+    const letter = String(c.section || '').replace(/^PART\s+/i, '').trim().toUpperCase();
+    if (letter) map.set(letter, (map.get(letter) || 0) + 1);
+  }
+  return map;
+}
+
+async function getStationSectionsForReq(req, { activeOnly = false, scopedCases = null } = {}) {
+  const ownerKey = sectionOwnerKey(req);
+  const rows = await ensureStationSectionsSeeded(ownerKey);
+  const counts = sectionCountsForReq(req, scopedCases);
+  const out = rows.map(s => ({
+    letter: s.letter,
+    name: s.name,
+    active: s.active !== false,
+    sortOrder: s.sortOrder || 0,
+    count: counts.get(String(s.letter).toUpperCase()) || 0,
+  }));
+  return activeOnly ? out.filter(s => s.active) : out;
+}
+
+app.get('/api/sections', async (req, res, next) => {
+  try {
+    const want = String(req.query.active || 'true').toLowerCase();
+    const all = await getStationSectionsForReq(req);
+    if (want === 'all') return res.json(all);
+    const filter = want === 'false' ? false : true;
+    res.json(all.filter(s => !!s.active === filter));
+  } catch (e) { next(e); }
 });
 
-// Persist an explicit display order for all sections.  Body: { order: ['A','B',...] }.
-// Letters listed get sequential sort_order = index; any letter omitted keeps a
-// stable slot after the listed ones (so a partial order from the client is safe).
+// Persist an explicit display order for this station's sections.
 app.patch('/api/sections/order', async (req, res, next) => {
   try {
-    const incoming = Array.isArray(req.body?.order) ? req.body.order.map(String) : [];
+    const ownerKey = sectionOwnerKey(req);
+    const current = await ensureStationSectionsSeeded(ownerKey);
+    const incoming = Array.isArray(req.body?.order) ? req.body.order.map(x => String(x).toUpperCase()) : [];
     if (!incoming.length) { const e = new Error('order is required (array of letters)'); e.status = 400; throw e; }
-    let result = [];
-    await mutate(d => {
-      const present = new Set(d.sections.map(s => s.letter));
-      for (const l of incoming) {
-        if (!present.has(l)) { const e = new Error(`unknown section: ${l}`); e.status = 400; throw e; }
-      }
-      const rank = new Map(incoming.map((l, i) => [l, i]));
-      let tail = incoming.length;
-      for (const s of d.sections) {
-        if (rank.has(s.letter)) s.sortOrder = rank.get(s.letter);
-        else s.sortOrder = tail++;
-      }
-      d.sections.sort((a, b) =>
-        (a.sortOrder || 0) - (b.sortOrder || 0) ||
-        a.letter.length - b.letter.length ||
-        a.letter.localeCompare(b.letter)
+    const present = new Set(current.map(s => s.letter));
+    for (const l of incoming) {
+      if (!present.has(l)) { const e = new Error(`unknown section: ${l}`); e.status = 400; throw e; }
+    }
+    const rank = new Map(incoming.map((l, i) => [l, i]));
+    let tail = incoming.length;
+    for (const s of current) {
+      const nextOrder = rank.has(s.letter) ? rank.get(s.letter) : tail++;
+      await pool.query(
+        `UPDATE station_sections SET sort_order = $3 WHERE owner_station = $1 AND letter = $2`,
+        [ownerKey, s.letter, nextOrder]
       );
-      result = d.sections.map(s => ({
-        letter: s.letter, name: s.name, count: s.count,
-        active: s.active !== false, sortOrder: s.sortOrder || 0,
-      }));
-    });
-    await auditMm(req, 'section.reorder', '*', `Reordered ${incoming.length} section(s)`);
+    }
+    _stationSectionsCache.delete(ownerKey);
+    const result = await getStationSectionsForReq(req);
+    await auditMm(req, 'section.reorder', '*', `Reordered ${incoming.length} section(s) for ${ownerKey}`);
     res.json(result);
   } catch (e) { next(e); }
 });
 
 app.patch('/api/sections/:letter', async (req, res, next) => {
   try {
+    const ownerKey = sectionOwnerKey(req);
     const letter = String(req.params.letter).toUpperCase();
     const name = String((req.body || {}).name || '').trim();
     if (!name) { const e = new Error('name is required'); e.status = 400; throw e; }
-    const s = db_sectionByLetter(letter);
-    const prev = s.name;
-    await mutate(d => {
-      const x = d.sections.find(y => y.letter === letter);
-      if (!x) { const e = new Error('section not found'); e.status = 404; throw e; }
-      x.name = name;
-    });
-    const updated = db_sectionByLetter(letter);
-    await auditMm(req, 'section.rename', letter, `Renamed Part ${letter}: "${prev}" → "${name}"`);
+    const current = await ensureStationSectionsSeeded(ownerKey);
+    const existing = current.find(x => x.letter === letter);
+    if (!existing) { const e = new Error('section not found'); e.status = 404; throw e; }
+    const prev = existing.name;
+    await pool.query(
+      `UPDATE station_sections SET name = $3 WHERE owner_station = $1 AND letter = $2`,
+      [ownerKey, letter, name]
+    );
+    _stationSectionsCache.delete(ownerKey);
+    const updated = (await getStationSectionsForReq(req)).find(x => x.letter === letter);
+    await auditMm(req, 'section.rename', letter, `Renamed Part ${letter} (${ownerKey}): "${prev}" → "${name}"`);
     res.json(updated);
   } catch (e) { next(e); }
 });
 
-// Toggle the active flag on a section.  Deactivated sections:
-//   • are hidden from the section dropdown on "Register New Case Property"
-//   • remain in the section manager so admins can re-activate
-//   • keep all cases already stored against them (the case still resolves
-//     its display name via the join, even when the section is inactive).
+// Toggle the active flag on a station's section.
 app.patch('/api/sections/:letter/active', async (req, res, next) => {
   try {
+    const ownerKey = sectionOwnerKey(req);
     const letter = String(req.params.letter).toUpperCase();
     const active = !!(req.body || {}).active;
-    const s = db_sectionByLetter(letter);
-    if (!s) { const e = new Error('section not found'); e.status = 404; throw e; }
-    await mutate(d => {
-      const x = d.sections.find(y => y.letter === letter);
-      if (x) x.active = active;
-    });
-    const updated = db_sectionByLetter(letter);
-    await auditMm(req, 'section.active', letter, `${active ? 'Activated' : 'Deactivated'} Part ${letter}: "${updated.name}"`);
+    const current = await ensureStationSectionsSeeded(ownerKey);
+    if (!current.some(x => x.letter === letter)) { const e = new Error('section not found'); e.status = 404; throw e; }
+    await pool.query(
+      `UPDATE station_sections SET active = $3 WHERE owner_station = $1 AND letter = $2`,
+      [ownerKey, letter, active]
+    );
+    _stationSectionsCache.delete(ownerKey);
+    const updated = (await getStationSectionsForReq(req)).find(x => x.letter === letter);
+    await auditMm(req, 'section.active', letter, `${active ? 'Activated' : 'Deactivated'} Part ${letter} (${ownerKey}): "${updated.name}"`);
     res.json(updated);
   } catch (e) { next(e); }
 });
 
-// Add a new malkhana section.  Letter is auto-assigned as the next unused
-// letter after the current highest (A..Z, then AA..AZ, etc.).  The client may
-// also pass an explicit `letter` to pick a specific slot.
+// Add a new malkhana section for THIS station only.
 app.post('/api/sections', async (req, res, next) => {
   try {
+    const ownerKey = sectionOwnerKey(req);
     const body = req.body || {};
     const name = String(body.name || '').trim();
     if (!name) { const e = new Error('name is required'); e.status = 400; throw e; }
     if (name.length > 60) { const e = new Error('name too long (max 60 chars)'); e.status = 400; throw e; }
 
-    let letter = '';
-    await mutate(d => {
-      const used = new Set(d.sections.map(s => s.letter));
-      const explicit = String(body.letter || '').toUpperCase().trim();
-      let chosen = '';
-      if (explicit) {
-        if (!/^[A-Z]{1,2}$/.test(explicit)) { const e = new Error('letter must be 1-2 letters A-Z'); e.status = 400; throw e; }
-        if (used.has(explicit))             { const e = new Error(`section "${explicit}" already exists`); e.status = 409; throw e; }
-        chosen = explicit;
-      } else {
-        // Auto-assign: next unused letter after current max
-        const maxLen = Math.max(0, ...[...used].map(l => l.length));
-        const poolLen = maxLen === 0 ? 1 : maxLen;
-        let found = null;
-        for (let len = 1; len <= poolLen + 1 && !found; len++) {
-          for (let i = 0; i < 26; i++) {
-            const candidate = String.fromCharCode(65 + i).repeat(len);
-            if (!used.has(candidate)) { found = candidate; break; }
-          }
+    const current = await ensureStationSectionsSeeded(ownerKey);
+    const used = new Set(current.map(s => s.letter));
+    const explicit = String(body.letter || '').toUpperCase().trim();
+    let chosen = '';
+    if (explicit) {
+      if (!/^[A-Z]{1,2}$/.test(explicit)) { const e = new Error('letter must be 1-2 letters A-Z'); e.status = 400; throw e; }
+      if (used.has(explicit))             { const e = new Error(`section "${explicit}" already exists`); e.status = 409; throw e; }
+      chosen = explicit;
+    } else {
+      const maxLen = Math.max(0, ...[...used].map(l => l.length));
+      const poolLen = maxLen === 0 ? 1 : maxLen;
+      let found = null;
+      for (let len = 1; len <= poolLen + 1 && !found; len++) {
+        for (let i = 0; i < 26; i++) {
+          const candidate = String.fromCharCode(65 + i).repeat(len);
+          if (!used.has(candidate)) { found = candidate; break; }
         }
-        if (!found) { const e = new Error('no free section letter available'); e.status = 409; throw e; }
-        chosen = found;
       }
-      const maxOrder = d.sections.reduce((m, s) => Math.max(m, (s.sortOrder || 0)), -1);
-      d.sections.push({ letter: chosen, name, count: 0, sortOrder: maxOrder + 1 });
-      d.sections.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || a.letter.length - b.letter.length || a.letter.localeCompare(b.letter));
-      letter = chosen;
-    });
-
-    const created = db_sectionByLetter(letter);
-    if (!created) { const e = new Error('section not found after create'); e.status = 500; throw e; }
-    await auditMm(req, 'section.create', created.letter, `Added Part ${created.letter}: "${created.name}"`);
+      if (!found) { const e = new Error('no free section letter available'); e.status = 409; throw e; }
+      chosen = found;
+    }
+    const maxOrder = current.reduce((m, s) => Math.max(m, (s.sortOrder || 0)), -1);
+    await pool.query(
+      `INSERT INTO station_sections (owner_station, letter, name, active, sort_order)
+       VALUES ($1, $2, $3, TRUE, $4)`,
+      [ownerKey, chosen, name, maxOrder + 1]
+    );
+    _stationSectionsCache.delete(ownerKey);
+    const created = (await getStationSectionsForReq(req)).find(x => x.letter === chosen);
+    await auditMm(req, 'section.create', created.letter, `Added Part ${created.letter} (${ownerKey}): "${created.name}"`);
     res.status(201).json(created);
   } catch (e) { next(e); }
 });
 
-// Delete a malkhana section.  Refuses if any case (live or alert-only) is
-// currently stored in this section — caller must move cases first.
+// Delete a malkhana section for THIS station only. Refuses if THIS station
+// still has any case stored in that section.
 app.delete('/api/sections/:letter', async (req, res, next) => {
   try {
+    const ownerKey = sectionOwnerKey(req);
     const letter = String(req.params.letter).toUpperCase();
-    const s = db_sectionByLetter(letter);
+    const all = await getStationSectionsForReq(req);
+    const s = all.find(x => x.letter === letter);
     if (!s) { const e = new Error('section not found'); e.status = 404; throw e; }
     if (s.count > 0) {
       const e = new Error(`cannot delete — ${s.count} case(s) still in Part ${letter}. Move or dispose them first.`);
       e.status = 409; e.payload = { count: s.count, letter }; throw e;
     }
     const removedName = s.name;
-    await mutate(d => {
-      const i = d.sections.findIndex(y => y.letter === letter);
-      if (i < 0) { const e = new Error('section not found'); e.status = 404; throw e; }
-      d.sections.splice(i, 1);
-    });
-    await auditMm(req, 'section.delete', letter, `Removed Part ${letter}: "${removedName}"`);
+    await pool.query(
+      `DELETE FROM station_sections WHERE owner_station = $1 AND letter = $2`,
+      [ownerKey, letter]
+    );
+    _stationSectionsCache.delete(ownerKey);
+    await auditMm(req, 'section.delete', letter, `Removed Part ${letter} (${ownerKey}): "${removedName}"`);
     res.json({ letter, name: removedName, count: 0, deleted: true });
   } catch (e) { next(e); }
 });

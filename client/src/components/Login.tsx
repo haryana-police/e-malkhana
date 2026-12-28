@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../api';
-import { SearchableSelect } from './SearchableSelect';
 import type { User } from '../types';
 
 interface Props {
@@ -8,23 +7,32 @@ interface Props {
   sessionExpired?: boolean;
 }
 
+type DistrictKey = 'Test' | 'Panipat';
+
 interface Sample {
   id: string;
   name: string;
   role: string;
+  district: DistrictKey;
   station: string;
   initials: string;
 }
 
-// Demo accounts shown on the right-side "1-Click Login" panel for local dev.
+// Demo accounts shown on the right-side "Officer Login by District" panel.
 const SAMPLE_IDS: Sample[] = [
-  { id: '5I4LHG',    name: 'REKHA',           role: 'SHO', station: 'PS Chandnibagh',                        initials: 'RK' },
-  { id: '3F4L11',    name: 'BIJENDER SINGH',  role: 'MM',  station: 'PS Chandnibagh',                        initials: 'BS' },
-  { id: 'EFAYF2',    name: 'AJAY KUMAR',      role: 'SHO', station: 'PS Cyber Crime Police Station Panipat', initials: 'AK' },
-  { id: 'HHBHJ9',    name: 'ROBIN NAIN',      role: 'SHO', station: 'PS Industrial Sector 29 Panipat',       initials: 'RN' },
-  { id: 'AH0BSF',    name: 'VINOD KUMAR',     role: 'MM',  station: 'PS Industrial Sector 29 Panipat',       initials: 'VK' },
-  { id: 'DEV-ADMIN', name: 'Developer Admin', role: 'DEV', station: 'Demo Data Sandbox (All Demo)',          initials: 'DA' },
+  { id: 'TEST-SHO-01', name: 'Test SHO 1',      role: 'SHO', district: 'Test',    station: 'Test Police Station 1',                 initials: 'S1' },
+  { id: 'TEST-MM-01',  name: 'Test MM 1',       role: 'MM',  district: 'Test',    station: 'Test Police Station 1',                 initials: 'M1' },
+  { id: 'TEST-SHO-02', name: 'Test SHO 2',      role: 'SHO', district: 'Test',    station: 'Test Police Station 2',                 initials: 'S2' },
+  { id: 'TEST-MM-02',  name: 'Test MM 2',       role: 'MM',  district: 'Test',    station: 'Test Police Station 2',                 initials: 'M2' },
+  { id: 'DEV-ADMIN',   name: 'Developer Admin', role: 'DEV', district: 'Test',    station: 'Demo Data Sandbox (All Demo)',          initials: 'DA' },
+  { id: '5I4LHG',      name: 'REKHA',           role: 'SHO', district: 'Panipat', station: 'PS Chandnibagh',                        initials: 'RK' },
+  { id: '3F4L11',      name: 'BIJENDER SINGH',  role: 'MM',  district: 'Panipat', station: 'PS Chandnibagh',                        initials: 'BS' },
+  { id: 'EFAYF2',      name: 'AJAY KUMAR',      role: 'SHO', district: 'Panipat', station: 'PS Cyber Crime Police Station Panipat', initials: 'AK' },
+  { id: 'HHBHJ9',      name: 'ROBIN NAIN',      role: 'SHO', district: 'Panipat', station: 'PS Industrial Sector 29 Panipat',       initials: 'RN' },
+  { id: 'AH0BSF',      name: 'VINOD KUMAR',     role: 'MM',  district: 'Panipat', station: 'PS Industrial Sector 29 Panipat',       initials: 'VK' },
 ];
+
+const DISTRICTS: DistrictKey[] = ['Test', 'Panipat'];
 
 const DEMO_PASSWORD = '1234';
 
@@ -49,8 +57,8 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
   const [msg, setMsg]             = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   // Right-side 1-Click Login filters
-  const [search, setSearch]       = useState('');
-  const [stationFilter, setStationFilter] = useState('ALL');
+  const [search, setSearch]               = useState('');
+  const [districtFilter, setDistrictFilter] = useState<DistrictKey>('Test');
 
   // Auth config from server (HRMS-only deployments hide the 1-Click panel).
   const [localLogin, setLocalLogin] = useState(true);
@@ -67,14 +75,10 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
       .catch(() => { /* keep defaults */ });
   }, []);
 
-  const stations = useMemo(() => {
-    return Array.from(new Set(SAMPLE_IDS.map(s => s.station)));
-  }, []);
-
   const filteredSamples = useMemo(() => {
     const q = search.trim().toLowerCase();
     return SAMPLE_IDS.filter(s => {
-      if (stationFilter !== 'ALL' && s.station !== stationFilter) return false;
+      if (s.district !== districtFilter) return false;
       if (!q) return true;
       return (
         s.name.toLowerCase().includes(q) ||
@@ -83,7 +87,7 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
         s.id.toLowerCase().includes(q)
       );
     });
-  }, [search, stationFilter]);
+  }, [search, districtFilter]);
 
   useEffect(() => {
     if (!challengeId || resendLeft <= 0) return;
@@ -574,24 +578,24 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
             <div>
               <div className="login-quick-top">
                 <div>
-                  <h2>Quick Station Access</h2>
-                  <p className="login-quick-sub">Select an officer to sign in instantly</p>
+                  <h2>Officer Login by District</h2>
+                  <p className="login-quick-sub">Select a district &amp; officer to sign in instantly</p>
                 </div>
-                <span className="login-oneclick-badge">1-Click</span>
+                <span className="login-oneclick-badge">1-Click Login</span>
               </div>
 
               <div className="login-quick-box">
                 <div className="login-quick-controls">
-                  <SearchableSelect
+                  <select
                     className="login-station-select"
-                    value={stationFilter}
-                    onChange={val => setStationFilter(val || 'ALL')}
-                    options={[
-                      { value: 'ALL', label: 'All police stations' },
-                      ...stations.map(st => ({ value: st, label: st })),
-                    ]}
-                    placeholder="All police stations"
-                  />
+                    aria-label="Select district"
+                    value={districtFilter}
+                    onChange={e => setDistrictFilter(e.target.value as DistrictKey)}
+                  >
+                    {DISTRICTS.map(d => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
                   <input
                     type="search"
                     className="login-quick-search"

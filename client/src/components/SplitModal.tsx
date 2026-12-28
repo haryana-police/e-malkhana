@@ -166,7 +166,20 @@ export function SplitModal({ caseId, totalQuantity, existingSplits = [], onCance
         </label>
 
         <div className="split-rows">
-          {rows.map((r, i) => (
+          {rows.map((r, i) => {
+            const parseRowBase = (raw?: string) => {
+              if (!totalParsed) return 0;
+              const q = (raw || '').trim();
+              if (!q) return 0;
+              const p = parseQty(`${q} ${/[a-zA-Z]/.test(q) ? '' : totalParsed.unit}`);
+              if (!p || p.baseUnit !== totalParsed.baseUnit) return 0;
+              return p.baseValue;
+            };
+            const thisRowBase = parseRowBase(r.quantity);
+            const otherRowsBase = rows.reduce((sum, x, idx) => (idx === i ? sum : sum + parseRowBase(x.quantity)), 0);
+            const maxForRow = totalParsed ? Math.max(0, totalParsed.baseValue - alreadyAllocated - otherRowsBase) : 0;
+            const rowOver = Boolean(totalParsed && thisRowBase > maxForRow + 1e-6);
+            return (
             <div className="split-row" key={i}>
               <div className="split-row-head">
                 <span className="split-idx">Split {i + 1}</span>
@@ -185,16 +198,27 @@ export function SplitModal({ caseId, totalQuantity, existingSplits = [], onCance
                 />
               </label>
               {totalParsed && (
-                <label>
-                  Quantity ({totalParsed.unit})
+                <label className={rowOver ? 'split-qty-err-lbl' : undefined}>
+                  <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <span>Quantity ({totalParsed.unit})</span>
+                    <span style={{ fontSize: 10.5, fontWeight: 600, color: rowOver ? '#b91c1c' : 'var(--slate-soft)', textTransform: 'none', letterSpacing: 0 }}>
+                      Available: <b>{fmtNum(maxForRow)} {totalParsed.baseUnit}</b>
+                    </span>
+                  </span>
                   <input
                     type="text"
                     inputMode="decimal"
+                    className={rowOver ? 'split-qty-input-err' : undefined}
                     value={r.quantity || ''}
                     onChange={e => setRow(i, 'quantity', e.target.value)}
                     placeholder={`e.g. ${fmtNum(Math.max(0, totalParsed.value / count))} ${totalParsed.unit}`}
                     disabled={busy}
                   />
+                  {rowOver && (
+                    <span className="split-qty-inline-err">
+                      ⚠ Maximum <b>{fmtNum(maxForRow)} {totalParsed.baseUnit}</b> is available.
+                    </span>
+                  )}
                 </label>
               )}
               <label>
@@ -208,12 +232,13 @@ export function SplitModal({ caseId, totalQuantity, existingSplits = [], onCance
                 />
               </label>
             </div>
-          ))}
+            );
+          })}
         </div>
 
-        {(err || isOverLimit) && (
+        {err && !isOverLimit && (
           <div className="form-msg show error" style={{ marginTop: 8 }}>
-            {err || (totalParsed ? `Can't split quantity higher than total quantity. (Entered: ${fmtNum(alreadyAllocated + newAllocated)} ${totalParsed.baseUnit}, Total: ${fmtNum(totalParsed.baseValue)} ${totalParsed.baseUnit})` : '')}
+            {err}
           </div>
         )}
 

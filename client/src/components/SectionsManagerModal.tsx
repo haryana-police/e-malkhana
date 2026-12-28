@@ -121,9 +121,11 @@ export function SectionsManagerModal({ open, racks, onClose, onSaved, asPage = f
     setBusy(true); setMsg(null);
     try {
       const created = await api.createSection(name);
-      setAll(a => [...a, { ...created, active: true }].sort(byOrder));
+      const nextAll = [...all, { ...created, active: true }].sort(byOrder);
+      setAll(nextAll);
       setDraft(d => ({ ...d, [created.letter]: created.name }));
       setActiveMap(m => ({ ...m, [created.letter]: true }));
+      onSaved(nextAll.filter(r => r.active !== false));
       setNewName('');
       setMsg({ kind: 'ok', text: `Added Part ${created.letter} · "${created.name}".` });
     } catch (e) {

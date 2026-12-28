@@ -227,6 +227,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
   const [editSplitId, setEditSplitId] = useState<number | null>(null);
   const [editSplitTitle, setEditSplitTitle] = useState('');
   const [editSplitDesc, setEditSplitDesc] = useState('');
+  const [openMvBranch, setOpenMvBranch] = useState<'main' | number | null>(null);
   // ---- Step 1 (FIR / DD & Receipt) — Edit state ----
   const [edRecordType, setEdRecordType] = useState<'FIR' | 'DD'>('FIR');
   const [edFirNo, setEdFirNo] = useState('');              // FIR/DD No. (editable for future entry)
@@ -269,6 +270,8 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
   const [edGdLoading, setEdGdLoading] = useState(false);
   const edGdBoxRef = useRef<HTMLDivElement>(null);
 
+  const [edFirLocked, setEdFirLocked] = useState(false);
+  const [edGdLocked, setEdGdLocked] = useState(false);
   const [edPreviewRec, setEdPreviewRec] = useState<{ rec: FirMaster; target: 'main' | 'seizure' } | null>(null);
 
   const edStation = (caseRow as any)?.ownerStation || getCurrentMmStation() || '';
@@ -327,6 +330,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
     }
     if (f.usSections) setEdUs(f.usSections);
     if (nextType === 'FIR' && f.io) setEdSeizingOfficer(f.io);
+    if (f.source === 'CMS') setEdFirLocked(true);
     setEdFirOpen(false);
     setEdFirHits([]);
   }
@@ -335,9 +339,11 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
     setEdActualSeizureDdNo(g.firNo);
     const iso = toIsoDateStr(g.ddDate || g.firDate);
     if (iso) setEdActualSeizureDate(iso);
+    if (g.source === 'CMS') setEdGdLocked(true);
     if (g.linkedFirNo) {
       setEdRecordType('FIR');
       setEdFirNo(g.linkedFirNo);
+      if (g.source === 'CMS') setEdFirLocked(true);
       const isoFir = toIsoDateStr(g.linkedFirDate || g.firDate);
       if (isoFir) setEdFirDate(isoFir);
       if (g.io && !edSeizingOfficer.trim()) setEdSeizingOfficer(g.io);
@@ -408,7 +414,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
       try {
         const c = await api.case(idParam);
         setCaseRow(c);
-        const [qr, fm, cp, catList, mv] = await Promise.all([
+        const [qr, fm, cp, catList, mv, sp] = await Promise.all([
           api.qr(c.id).catch(() => null),
           api.firMaster(c.firNo || c.id).catch(() => null),
           api.caseProperty(c.itemId).catch(() => null),
@@ -422,7 +428,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
         setCaseProperty(cp);
         setCategories(catList);
         setMovements(Array.isArray(mv) ? mv : []);
-        setSplits(Array.isArray(splits) ? splits : []);
+        setSplits(Array.isArray(sp) ? sp : []);
         // The Edit Category dropdown is driven by the item-categories master
         // (already loaded in `categories`), so no separate item-types fetch
         // is needed here.
@@ -532,6 +538,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
     setEdMoveToMalkhana(false);
     setEdFirOpen(false); setEdFirHits([]);
     setEdGdOpen(false); setEdGdHits([]);
+    setEdFirLocked(false); setEdGdLocked(false);
     setEdRemarks(caseProperty?.remarks || caseRow.description || '');
     // Common seal block + quantity — hydrate from the case_property row.
     setEdPlaceOfSeizure(caseProperty?.placeOfSeizure || '');
@@ -660,16 +667,19 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
         if (cls !== 'Unknown') ppFields.push({ key: 'quantity_class', value: cls });
       }
 
+      const qtyKeys = ['quantity_seized', 'net_weight', 'gross_weight', 'weight', 'quantity', 'qty', 'volume'];
+      const customEditQty = qtyKeys
+        .map(k => (edCatValues[k] || '').trim())
+        .find(Boolean);
       const cpPatch: Partial<{
         receivedBy: string; quantity: string; remarks: string;
         placeOfSeizure: string; sealSealed: string; sealNo: string; sealBy: string;
         fields: { key: string; value: string }[];
       }> = {
         receivedBy: edReceivedBy.trim() || undefined,
-        // Common Quantity — kept in the case_property.quantity column so it
-        // round-trips exactly like at registration (where it was sent via
-        // the batch endpoint). Undefined when the category doesn't expose it.
-        quantity: edQuantity.trim() || undefined,
+        // Keep common Quantity column in sync with custom category quantity fields
+        // (e.g. quantity_seized = "1.2kg") so DB never stays stuck on default "1".
+        quantity: (customEditQty || edQuantity.trim()) || undefined,
         remarks:    edRemarks.trim() || undefined,
         // Seal block is now editable (mirrors registration for the generic
         // categories). Send the captured values; the server persists them.
@@ -810,10 +820,16 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
       <div><span class="k">Seizing Officer</span><span class="v">${escapeHtml(c.seizingOfficer || '—')}</span></div>
     `;
 
+    const QTY_KEYS = ['quantity_seized', 'net_weight', 'gross_weight', 'weight', 'quantity', 'qty', 'volume'];
+    const fieldQty = (cp?.fields || [])
+      .filter(f => QTY_KEYS.includes((f.key || '').toLowerCase()) && String(f.value || '').trim() !== '')
+      .sort((a, b) => QTY_KEYS.indexOf(a.key.toLowerCase()) - QTY_KEYS.indexOf(b.key.toLowerCase()))[0]?.value;
+    const printQty = fieldQty || cp?.quantity || c.quantity || c.itemSub || '—';
+
     const step2Rows = `
       <div><span class="k">Category of Item</span><span class="v">${escapeHtml(c.itemType)}</span></div>
       <div><span class="k">Location</span><span class="v">${escapeHtml(c.sectionName || '—')} (Part ${escapeHtml(sectionLetter(c) || '—')})</span></div>
-      <div><span class="k">Quantity</span><span class="v">${escapeHtml(cp?.quantity || c.quantity || c.itemSub || '—')}</span></div>
+      <div><span class="k">Quantity</span><span class="v">${escapeHtml(printQty)}</span></div>
       <div class="full"><span class="k">Item Description</span><span class="v">${escapeHtml(cp?.remarks || c.description || '—')}</span></div>
     `;
 
@@ -1074,7 +1090,13 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
               </div>
               <div className="cpd-reg-grid">
                 <div className="cpd-reg-cell"><span className="k">Category of Item</span><span className="v">{c.itemType}</span></div>
-                <div className="cpd-reg-cell"><span className="k">Quantity</span><span className="v">{cp?.quantity || c.quantity || c.itemSub || '—'}</span></div>
+                <div className="cpd-reg-cell"><span className="k">Quantity</span><span className="v">{(() => {
+                  const QTY_KEYS = ['quantity_seized', 'net_weight', 'gross_weight', 'weight', 'quantity', 'qty', 'volume'];
+                  const fieldQty = (cp?.fields || [])
+                    .filter(f => QTY_KEYS.includes((f.key || '').toLowerCase()) && String(f.value || '').trim() !== '')
+                    .sort((a, b) => QTY_KEYS.indexOf(a.key.toLowerCase()) - QTY_KEYS.indexOf(b.key.toLowerCase()))[0]?.value;
+                  return fieldQty || cp?.quantity || c.quantity || c.itemSub || '—';
+                })()}</span></div>
                 {(() => {
                   const cpFields = (cp?.fields || []).map(f => ({ key: f.key, value: f.value }));
                   const fMapD = new Map(cpFields.map(f => [f.key, f.value]));
@@ -1094,6 +1116,41 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
               </div>
             </div>
 
+            {(() => {
+              const fieldsArr = cp?.fields || [];
+              const otherStation = fieldsArr.find(f => f.key === 'other_malkhana_station')?.value?.trim() || '';
+              const otherFir = fieldsArr.find(f => f.key === 'other_malkhana_fir')?.value?.trim() || '';
+              const storage = (cp as any)?.physicalStorage ? String((cp as any).physicalStorage).trim() : '';
+              const isOther =
+                /dusra\s*malkhana|other\s*malkhana/i.test(c.sectionName || '') ||
+                /^other\s*malkhana/i.test(storage) ||
+                Boolean(otherStation || otherFir);
+              if (!isOther) return null;
+              return (
+                <div className="cpd-reg-section" style={{ background: '#fffaf0', borderTop: '2px solid #d9b06c' }}>
+                  <div className="cpd-reg-sec-head" style={{ background: '#fff4df', borderBottom: '1px solid #e7c896' }}>
+                    <h3 style={{ color: '#7a4604' }}>Other Malkhana Details</h3>
+                  </div>
+                  <div className="cpd-reg-grid">
+                    <div className="cpd-reg-cell">
+                      <span className="k">Other Station Name</span>
+                      <span className="v" style={{ color: '#7a4604', fontWeight: 700 }}>{otherStation || '—'}</span>
+                    </div>
+                    <div className="cpd-reg-cell">
+                      <span className="k">Other Station FIR / Ref No.</span>
+                      <span className="v mono">{otherFir || '—'}</span>
+                    </div>
+                    {storage && (
+                      <div className="cpd-reg-cell cpd-reg-span2">
+                        <span className="k">Storage / Registration Details</span>
+                        <span className="v">{storage}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* MOVEMENT CHAIN — single tree: Main item on top, splits branch off it */}
             <div className="case-a4-bottom">
               <div className="case-a4-card case-a4-movement">
@@ -1101,42 +1158,106 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                   Movement Chain
                   <span className="muted"> ({movements.length} {movements.length === 1 ? 'entry' : 'entries'})</span>
                 </h3>
-                {movements.length === 0 && splits.length === 0
+                {movements.length === 0
                   ? <div className="case-a4-empty">No movements recorded yet.</div>
                   : (
-                    <div className="mv-tree">
-                      {/* MAIN BRANCH (root) — no Log button; main item is the item itself */}
-                      <div className="mv-node mv-root">
-                        <div className="mv-node-head main">
-                          <span className="mv-node-title">Main item</span>
-                        </div>
-                        <ol className="case-a4-timeline">
-                          {movements.filter(m => !m.splitId).map((m, idx) => renderMovementLi(m, idx))}
-                          {movements.filter(m => !m.splitId).length === 0 &&
-                            <li className="mv-empty">No main-branch movements yet.</li>}
-                        </ol>
-                      </div>
+                    <div className="mv-acc-list">
+                      {/* MAIN BRANCH (root) — compact accordion row */}
+                      {(() => {
+                        const mainMoves = movements.filter(m => !m.splitId);
+                        const isMainOpen = openMvBranch === 'main';
+                        return (
+                          <div className={`mv-acc-item${isMainOpen ? ' open' : ''}`}>
+                            <div
+                              className="mv-acc-head"
+                              role="button"
+                              tabIndex={0}
+                              aria-expanded={isMainOpen}
+                              onClick={() => setOpenMvBranch(isMainOpen ? null : 'main')}
+                              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenMvBranch(isMainOpen ? null : 'main'); } }}
+                            >
+                              <span className="mv-acc-left">
+                                <span className="mv-acc-dot mv-dot-root" aria-hidden="true" />
+                                <span className="mv-node-title">Main item</span>
+                                <span className={`mv-status-pill ${STATUS_TONE[c.status] || ''}`}>{c.status}</span>
+                                <span className="mv-acc-cnt">{mainMoves.length} {mainMoves.length === 1 ? 'move' : 'moves'}</span>
+                              </span>
+                              <span className="mv-acc-right">
+                                <span className="mv-acc-chev" aria-hidden="true">{isMainOpen ? '▴' : '▾'}</span>
+                              </span>
+                            </div>
+                            {isMainOpen && (
+                              <div className="mv-acc-body">
+                                <ol className="case-a4-timeline">
+                                  {mainMoves.map((m, idx) => renderMovementLi(m, idx))}
+                                  {mainMoves.length === 0 &&
+                                    <li className="mv-empty">No main-branch movements yet.</li>}
+                                </ol>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
 
-                      {/* SPLIT BRANCHES — children hanging off Main (tree connector) */}
+                      {/* SPLIT BRANCHES — only show in Movement Chain once at least 1 movement is recorded */}
                       {splits.map((s) => {
                         const sm = movements.filter(m => m.splitId === s.id);
+                        if (sm.length === 0) return null;
+                        const latestMove = sm.length > 0
+                          ? sm.slice().sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''))[0]
+                          : null;
+                        const splitStatus = latestMove?.status || '';
+                        const splitDays = latestMove?.timestamp
+                          ? Math.max(0, Math.floor((Date.now() - Date.parse(latestMove.timestamp)) / 86400000))
+                          : null;
+                        const isOverdue = Boolean(
+                          splitDays !== null && (
+                            (splitStatus === 'With FSL' && splitDays > 30) ||
+                            (splitStatus === 'Expert Opinion Pending' && splitDays > 15) ||
+                            (splitStatus === 'In Court' && splitDays > 30)
+                          )
+                        );
                         const editing = editSplitId === s.id;
+                        const isOpen = openMvBranch === s.id || editing;
                         return (
-                          <div className="mv-node mv-child" key={s.id}>
-                            <div className="mv-node-head split">
-                              <span className="mv-branch-dot split" />
-                              {editing ? (
-                                <input
-                                  className="mv-edit-title"
-                                  value={editSplitTitle}
-                                  onChange={e => setEditSplitTitle(e.target.value)}
-                                  placeholder="Split title"
-                                  disabled={busy}
-                                />
-                              ) : (
-                                <span className="mv-node-title">{s.title}</span>
-                              )}
-                              <span className="mv-node-actions">
+                          <div className={`mv-acc-item${isOpen ? ' open' : ''}${isOverdue ? ' mv-overdue' : ''}`} key={s.id}>
+                            <div
+                              className="mv-acc-head"
+                              role="button"
+                              tabIndex={0}
+                              aria-expanded={isOpen}
+                              onClick={() => { if (!editing) setOpenMvBranch(isOpen ? null : s.id); }}
+                              onKeyDown={e => { if (!editing && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setOpenMvBranch(isOpen ? null : s.id); } }}
+                            >
+                              <span className="mv-acc-left">
+                                <span className={`mv-branch-dot split${isOverdue ? ' overdue' : ''}`} />
+                                {editing ? (
+                                  <input
+                                    className="mv-edit-title"
+                                    value={editSplitTitle}
+                                    onClick={e => e.stopPropagation()}
+                                    onChange={e => setEditSplitTitle(e.target.value)}
+                                    placeholder="Split title"
+                                    disabled={busy}
+                                  />
+                                ) : (
+                                  <>
+                                    <span className="mv-node-title">{s.title}</span>
+                                    {splitStatus && (
+                                      <span className={`mv-status-pill ${STATUS_TONE[splitStatus as CaseStatus] || ''}`}>
+                                        {splitStatus}
+                                      </span>
+                                    )}
+                                    {splitDays !== null && (
+                                      <span className={`mv-days-pill${isOverdue ? ' overdue' : ''}`}>
+                                        {splitDays}d{isOverdue ? ' · Overdue' : ''}
+                                      </span>
+                                    )}
+                                    <span className="mv-acc-cnt">{sm.length} {sm.length === 1 ? 'move' : 'moves'}</span>
+                                  </>
+                                )}
+                              </span>
+                              <span className="mv-acc-right" onClick={e => e.stopPropagation()}>
                                 {editing ? (
                                   <>
                                     <button type="button" className="btn ghost tiny" disabled={busy || !editSplitTitle.trim()}
@@ -1149,28 +1270,37 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                                     <button type="button" className="btn ghost tiny"
                                       onClick={() => openLogForSplit(s.id)} disabled={busy}>＋ Log</button>
                                     <button type="button" className="btn ghost tiny"
-                                      onClick={() => startEditSplit(s)} disabled={busy}>✎</button>
+                                      onClick={() => { setOpenMvBranch(s.id); startEditSplit(s); }} disabled={busy}>✎</button>
                                     <button type="button" className="btn ghost tiny danger"
                                       onClick={() => handleDeleteSplit(s.id)} disabled={busy}>🗑</button>
+                                    <span
+                                      className="mv-acc-chev"
+                                      onClick={() => setOpenMvBranch(isOpen ? null : s.id)}
+                                      aria-hidden="true"
+                                    >{isOpen ? '▴' : '▾'}</span>
                                   </>
                                 )}
                               </span>
                             </div>
-                            {editing && (
-                              <textarea
-                                className="mv-edit-desc"
-                                value={editSplitDesc}
-                                onChange={e => setEditSplitDesc(e.target.value)}
-                                placeholder="Description"
-                                rows={2}
-                                disabled={busy}
-                              />
+                            {isOpen && (
+                              <div className="mv-acc-body">
+                                {editing && (
+                                  <textarea
+                                    className="mv-edit-desc"
+                                    value={editSplitDesc}
+                                    onChange={e => setEditSplitDesc(e.target.value)}
+                                    placeholder="Description"
+                                    rows={2}
+                                    disabled={busy}
+                                  />
+                                )}
+                                {!editing && s.description ? <div className="mv-node-desc">{s.description}</div> : null}
+                                <ol className="case-a4-timeline">
+                                  {sm.map((m, idx) => renderMovementLi(m, idx))}
+                                  {sm.length === 0 && <li className="mv-empty">No movements for this split yet.</li>}
+                                </ol>
+                              </div>
                             )}
-                            {!editing && s.description ? <div className="mv-node-desc">{s.description}</div> : null}
-                            <ol className="case-a4-timeline">
-                              {sm.map((m, idx) => renderMovementLi(m, idx))}
-                              {sm.length === 0 && <li className="mv-empty">No movements for this split yet.</li>}
-                            </ol>
                           </div>
                         );
                       })}
@@ -1210,33 +1340,85 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
         <div className="overlay open" onClick={e => { if (e.target === e.currentTarget && !logBusy) setShowLog(false); }}>
           <div className="form-card">
             <button type="button" className="tag-close" onClick={() => setShowLog(false)} aria-label="Close">✕</button>
-            <h3>Log / Edit Movement — {c.id}</h3>
+            <h3>
+              {logSplitId != null ? 'Log Movement for Split' : 'Log / Edit Movement'} — {c.id}
+            </h3>
+            {logSplitId != null && (() => {
+              const sp = splits.find(s => s.id === logSplitId);
+              const bm = movements.filter(m => m.splitId === logSplitId);
+              const latest = bm.length > 0
+                ? bm.slice().sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''))[0]
+                : null;
+              const st = latest?.status || '—';
+              const dCount = latest?.timestamp
+                ? Math.max(0, Math.floor((Date.now() - Date.parse(latest.timestamp)) / 86400000))
+                : null;
+              return (
+                <div style={{
+                  marginBottom: 10, padding: '8px 12px', borderRadius: 8,
+                  background: '#fffbeb', border: '1px solid #f59e0b',
+                  color: '#78350f', fontSize: 12, lineHeight: 1.4,
+                }}>
+                  <div><b>{sp?.title || `Split #${logSplitId}`}</b> · Current status: <b>{st}</b>{dCount !== null ? ` (${dCount}d)` : ''}</div>
+                  <div style={{ fontSize: 11, marginTop: 2 }}>Main item status stays <b>{c.status}</b> — only this split branch updates.</div>
+                </div>
+              );
+            })()}
             <div className="sub">{c.itemType} · Current: {c.sectionName}</div>
 
-            {/* Split selector: when splits exist, choose which branch this
-                movement belongs to.  "Main item" = the item itself (null). */}
-            {splits.length > 0 && (
-              <label className="full">
-                This movement belongs to
-                <select
-                  value={logSplitId != null ? String(logSplitId) : ''}
-                  onChange={e => setLogSplitId(e.target.value ? Number(e.target.value) : null)}
-                  disabled={logBusy}
-                >
-                  <option value="">Main item (no split)</option>
-                  {splits.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
-                </select>
-              </label>
-            )}
+            {/* Compact Select Quantity dropdown: pick Main (remaining/total) or any Split */}
+            {splits.length > 0 && (() => {
+              const splitQtyText = (desc?: string | null) => {
+                const m = String(desc || '').match(/Qty:\s*([^·]+)/i);
+                return m ? m[1].trim() : '';
+              };
+              const mainQty = (c as any).remainingQty || (c as any).remainingQuantity || cp?.quantity || c.quantity || '';
+              const activeSplit = logSplitId != null ? splits.find(s => s.id === logSplitId) : null;
+              const activeQtyLabel = activeSplit ? splitQtyText(activeSplit.description) : mainQty;
+              return (
+                <>
+                  <label className="full">
+                    Select Quantity
+                    <SearchableSelect
+                      value={logSplitId != null ? String(logSplitId) : ''}
+                      onChange={val => setLogSplitId(val ? Number(val) : null)}
+                      disabled={logBusy}
+                      placeholder="Select quantity / split…"
+                      options={[
+                        { value: '', label: `Total / Remaining${mainQty ? ` — ${mainQty}` : ''}` },
+                        ...splits.map(s => {
+                          const sq = splitQtyText(s.description);
+                          return {
+                            value: String(s.id),
+                            label: `${s.title}${sq ? ` — ${sq}` : ''}`,
+                          };
+                        }),
+                      ]}
+                    />
+                  </label>
 
-            <MovementForm
-              caseRow={c}
-              fromLocation={logFrom}
-              busy={logBusy}
-              submitLabel="Record movement"
-              onSubmit={submitLog}
-              onCancel={() => setShowLog(false)}
-            />
+                  <MovementForm
+                    caseRow={c}
+                    fromLocation={logFrom}
+                    busy={logBusy}
+                    submitLabel={activeQtyLabel ? `Record movement (${activeQtyLabel})` : 'Record movement'}
+                    onSubmit={submitLog}
+                    onCancel={() => setShowLog(false)}
+                  />
+                </>
+              );
+            })()}
+
+            {splits.length === 0 && (
+              <MovementForm
+                caseRow={c}
+                fromLocation={logFrom}
+                busy={logBusy}
+                submitLabel="Record movement"
+                onSubmit={submitLog}
+                onCancel={() => setShowLog(false)}
+              />
+            )}
             {logErr && <div className="form-msg show error" style={{ marginTop: 8 }}>{logErr}</div>}
           </div>
         </div>,
@@ -1307,17 +1489,29 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                     </div>
                   </div>
 
-                  <label>FIR / DD No.
+                  <label>{edFirLocked ? 'FIR / DD No. 🔒 (from CMS)' : 'FIR / DD No.'}
                     <div className="fir-typeahead" ref={edFirBoxRef}>
-                      <input
-                        value={edFirNo}
-                        onChange={e => { setEdFirNo(e.target.value); setEdFirOpen(true); }}
-                        onFocus={() => setEdFirOpen(true)}
-                        placeholder={edRecordType === 'DD' ? 'Search CMS DD No.' : 'Search CMS FIR No.'}
-                        autoComplete="off"
-                        className="ro-val mono"
-                      />
-                      {edFirOpen && (
+                      <div className="cms-locked-wrap">
+                        <input
+                          value={edFirNo}
+                          readOnly={edFirLocked}
+                          onChange={e => { if (edFirLocked) return; setEdFirNo(e.target.value); setEdFirOpen(true); }}
+                          onFocus={() => { if (!edFirLocked) setEdFirOpen(true); }}
+                          placeholder={edRecordType === 'DD' ? 'Search CMS DD No.' : 'Search CMS FIR No.'}
+                          autoComplete="off"
+                          className={`ro-val mono${edFirLocked ? ' cms-locked-input' : ''}`}
+                        />
+                        {edFirLocked && (
+                          <button
+                            type="button"
+                            className="cms-locked-clear"
+                            title="Clear CMS selection"
+                            aria-label="Clear CMS selection"
+                            onClick={() => { setEdFirLocked(false); setEdFirNo(''); setEdFirOpen(false); }}
+                          >✕</button>
+                        )}
+                      </div>
+                      {!edFirLocked && edFirOpen && (
                         <div className="fir-hits cms-dd-list" role="listbox">
                           {edFirLoading && edFirHits.length === 0 && <div className="fir-empty">Searching CMS…</div>}
                           {!edFirLoading && edFirHits.length === 0 && <div className="fir-empty">No matching CMS {edRecordType} found</div>}
@@ -1414,17 +1608,29 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
               <section className="rc-group">
                 <div className="rc-group-title">Actual Seizure</div>
                 <div className="rc-grid">
-                  <label>DD No. (Seizure)
+                  <label>{edGdLocked ? 'DD No. (Seizure) 🔒 (from CMS)' : 'DD No. (Seizure)'}
                     <div className="fir-typeahead" ref={edGdBoxRef}>
-                      <input
-                        value={edActualSeizureDdNo}
-                        onChange={e => { setEdActualSeizureDdNo(e.target.value); setEdGdOpen(true); }}
-                        onFocus={() => setEdGdOpen(true)}
-                        placeholder="Search CMS DD No."
-                        autoComplete="off"
-                        className="mono"
-                      />
-                      {edGdOpen && (
+                      <div className="cms-locked-wrap">
+                        <input
+                          value={edActualSeizureDdNo}
+                          readOnly={edGdLocked}
+                          onChange={e => { if (edGdLocked) return; setEdActualSeizureDdNo(e.target.value); setEdGdOpen(true); }}
+                          onFocus={() => { if (!edGdLocked) setEdGdOpen(true); }}
+                          placeholder="Search CMS DD No."
+                          autoComplete="off"
+                          className={`mono${edGdLocked ? ' cms-locked-input' : ''}`}
+                        />
+                        {edGdLocked && (
+                          <button
+                            type="button"
+                            className="cms-locked-clear"
+                            title="Clear CMS DD selection"
+                            aria-label="Clear CMS DD selection"
+                            onClick={() => { setEdGdLocked(false); setEdActualSeizureDdNo(''); setEdActualSeizureDate(''); setEdGdOpen(false); }}
+                          >✕</button>
+                        )}
+                      </div>
+                      {!edGdLocked && edGdOpen && (
                         <div className="fir-hits cms-dd-list" role="listbox">
                           {edGdLoading && edGdHits.length === 0 && <div className="fir-empty">Searching CMS…</div>}
                           {!edGdLoading && edGdHits.length === 0 && <div className="fir-empty">No matching CMS DD found</div>}

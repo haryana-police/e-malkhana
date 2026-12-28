@@ -1,8 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Html5Qrcode } from 'html5-qrcode';
 import { api, ApiError } from '../api';
 import type { CaseRow, MovementLogRow } from '../types';
 import { MovementForm, type MovementFormData } from './MovementForm';
+
+function getDisplayQuantity(c: CaseRow): string {
+  const f = ((c as any).fields || {}) as Record<string, any>;
+  for (const k of ['quantity_seized', 'net_weight', 'gross_weight', 'weight', 'quantity', 'qty', 'volume']) {
+    const v = f[k];
+    if (v != null && String(v).trim() !== '') return String(v).trim();
+  }
+  const q = (c as any).quantity;
+  if (q != null && String(q).trim() !== '') return String(q).trim();
+  return '—';
+}
 
 // Allowed status names (mirrors server STATUSES) — used to decide whether a
 // selected Movement Type is also a valid case status to record.
@@ -43,7 +55,9 @@ function parsePayload(raw: string): { id: string; itemId: string; encrypted: boo
 }
 
 export function ScanModal({ open, onClose, onSuccess }: Props) {
+  const navigate = useNavigate();
   const [phase, setPhase]       = useState<'idle' | 'scanning' | 'confirm' | 'manual'>('idle');
+  const [showMoveForm, setShowMoveForm] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   // Cameras are still enumerated (so we can detect "no camera detected"
   // and disable the Start button), but the user no longer picks from a
@@ -77,7 +91,7 @@ export function ScanModal({ open, onClose, onSuccess }: Props) {
     if (!open) return;
     setScanError(null);
     setPhase('idle');
-    setMatched(null); setMovement(null); setMsg(null);
+    setMatched(null); setMovement(null); setMsg(null); setShowMoveForm(false);
     setManualPayload('');
 
     Html5Qrcode.getCameras()
@@ -203,6 +217,7 @@ export function ScanModal({ open, onClose, onSuccess }: Props) {
         if (Array.isArray(mv) && mv.length) from = mv[mv.length - 1].toLocation || '—';
       } catch { /* leave '—' */ }
       setFromLocation(from);
+      setShowMoveForm(false);
       setPhase('confirm');
     } catch (e) {
       const err = e as ApiError;
@@ -265,9 +280,18 @@ export function ScanModal({ open, onClose, onSuccess }: Props) {
   function reset() {
     stopScanner();
     setPhase('idle');
+    setShowMoveForm(false);
     setMatched(null); setMovement(null);
     setMsg(null); setScanError(null);
     setManualPayload(''); setSuggestions([]);
+  }
+
+  function openFullDetails() {
+    if (!matched) return;
+    const key = matched.itemId || matched.id;
+    reset();
+    onClose();
+    navigate(`/case-property/${encodeURIComponent(key)}`);
   }
 
   if (!open) return null;
@@ -280,9 +304,9 @@ export function ScanModal({ open, onClose, onSuccess }: Props) {
         <button type="button" className="tag-close" onClick={() => { reset(); onClose(); }} aria-label="Close">✕</button>
         <h3>Scan QR / Record Movement</h3>
         <div className="sub">
-          Point the camera at the case-property QR tag, or enter the tag id
-          manually below.  A successful scan opens a movement form so you can
-          confirm where the item is being moved.
+          {phase === 'confirm' && matched
+            ? 'Tag verified! View the full case details or log a new movement.'
+            : 'Point the camera at the case-property QR tag, or enter the tag id manually below.'}
         </div>
 
         {phase === 'idle' && (
@@ -376,18 +400,132 @@ export function ScanModal({ open, onClose, onSuccess }: Props) {
 
         {phase === 'confirm' && matched && (
           <div>
-            <div className="form-msg show ok" style={{ marginBottom: 12 }}>
-              Recognised: <b>{matched.id}</b> — {matched.itemType}{' '}
-              <span className="case-pill">{matched.itemId}</span>
+            {/* Compact Verified Item Card */}
+            <div style={{
+              background: '#fffdf8',
+              border: '1.5px solid #d6c9aa',
+              borderRadius: 10,
+              padding: 12,
+              marginBottom: 12,
+            }}>
+              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                {matched.imageUrl && (
+                  <img
+                    src={matched.imageUrl}
+                    alt={matched.itemType}
+                    style={{
+                      width: 60, height: 60, borderRadius: 8, objectFit: 'cover',
+                      border: '1px solid #d6c9aa', flexShrink: 0,
+                    }}
+                  />
+                )}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+                    <span className="case-pill">{matched.itemId}</span>
+                    <span style={{
+                      fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase',
+                      padding: '2px 7px', borderRadius: 999,
+                      background: '#e7f6ee', color: '#18794e', border: '1px solid #86efac',
+                    }}>
+                      {matched.status}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 14.5, fontWeight: 700, color: '#0e2841', lineHeight: 1.25 }}>
+                    {matched.itemType || 'Case Property'}
+                  </div>
+                  <div style={{ fontSize: 12, color: '#526375', marginTop: 2 }}>
+                    {matched.id || 'No FIR/DD'}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                gap: 8,
+                marginTop: 10,
+                paddingTop: 10,
+                borderTop: '1px solid #ece3cc',
+                fontSize: 12,
+              }}>
+                <div>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Quantity</div>
+                  <div style={{ fontWeight: 600, color: '#0e2841', marginTop: 1 }}>{getDisplayQuantity(matched)}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Location</div>
+                  <div style={{ fontWeight: 600, color: '#0e2841', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {fromLocation !== '—' ? fromLocation : (matched.sectionName || matched.section || '—')}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Officer</div>
+                  <div style={{ fontWeight: 600, color: '#0e2841', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {matched.seizingOfficer || '—'}
+                  </div>
+                </div>
+              </div>
             </div>
-            <MovementForm
-              caseRow={matched}
-              fromLocation={fromLocation}
-              busy={busy}
-              submitLabel="Record Movement"
-              onSubmit={submitMovement}
-              onCancel={() => { reset(); onClose(); }}
-            />
+
+            {!showMoveForm ? (
+              <div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={openFullDetails}
+                    style={{ flex: 1, minWidth: 150 }}
+                  >
+                    View Full Details →
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() => setShowMoveForm(true)}
+                    style={{ flex: 1, minWidth: 150, borderColor: '#0e2841', color: '#0e2841' }}
+                  >
+                    + Log Movement
+                  </button>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10 }}>
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => { setMatched(null); setShowMoveForm(false); setMsg(null); setPhase('idle'); }}
+                  >
+                    ← Scan another
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => { reset(); onClose(); }}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: '#0e2841' }}>Record New Movement</span>
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => setShowMoveForm(false)}
+                  >
+                    ← Back to card
+                  </button>
+                </div>
+                <MovementForm
+                  caseRow={matched}
+                  fromLocation={fromLocation}
+                  busy={busy}
+                  submitLabel="Record Movement"
+                  onSubmit={submitMovement}
+                  onCancel={() => setShowMoveForm(false)}
+                />
+              </div>
+            )}
             {msg && <div className={`form-msg show ${msg.kind}`} style={{ marginTop: 8 }}>{msg.text}</div>}
           </div>
         )}

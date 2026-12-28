@@ -169,7 +169,7 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
           <button
             type="button"
             className={`rail-btn rail-section${onLocationsRoute ? ' active' : ''}`}
-            title="Malkhana Locations"
+            title="Malkhana Sections"
             onClick={() => { if (onOpenLocationsPage) onOpenLocationsPage(); else { setLocOpen(true); setHoverOpen(true); } collapseAfterNav(); }}
           >
             <span aria-hidden="true">🗄</span>
@@ -270,8 +270,8 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
             <span className="nav-active-bar" aria-hidden="true" />
             <span className="nav-icon" aria-hidden="true">🗄</span>
             <span className="nav-text">
-              <span className="nav-label">Malkhana Locations</span>
-              <span className="nav-desc">Racks, almirahs &amp; yards</span>
+              <span className="nav-label">Malkhana Sections</span>
+              <span className="nav-desc">Racks, items &amp; quantities</span>
             </span>
           </button>
 

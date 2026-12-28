@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import type { AlertConfig, AuditEntry, CaseRow, CaseStatus, CategoryFieldDef, CategoryOfItem, MovementLogRow, MovementType, RackItem } from '../types';
-import { SectionsManagerModal } from './SectionsManagerModal';
+import { ManageSectionsItems } from './ManageSectionsItems';
 
 interface Props {
   open: boolean;
@@ -29,8 +29,8 @@ const FOCUS_TITLE: Record<string, string> = {
   backup: 'Backup & Restore',
   log: 'Activity log',
   movements: 'Movement Logs',
-  movementTypes: 'Movement Types',
-  sections: 'Malkhana Sections',
+  movementTypes: 'Manage Movements',
+  sections: 'Manage Malkhana',
   submissions: 'Daily Submission',
   database: 'Database',
   live: 'Live Data',
@@ -198,7 +198,7 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
   const userSummary: Record<string, number> = {};
   for (const e of visibleLog) userSummary[e.userId] = (userSummary[e.userId] || 0) + 1;
 
-  const isMoreTab = tab === 'thresholds' || tab === 'movements';
+  const isMoreTab = tab === 'movements';
 
   const content = (
     <>
@@ -210,17 +210,17 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
             who made what changes — <b>every action is logged with the MM Login ID</b>.
           </div>
 
-          {/* 5 main tabs + 6th More tab on one single line */}
-          <div className="ss-tile-strip" role="tablist" aria-label="System settings pages">
+          {/* Single-level flat 5-column full-width tabs + crisp separator line */}
+          <div className="ss-flat-tabs" role="tablist" aria-label="System settings pages">
             <button
               type="button"
               role="tab"
               aria-selected={tab === 'backup'}
-              className={`ss-tile${tab === 'backup' ? ' active' : ''}`}
+              className={`ss-ftab${tab === 'backup' ? ' active' : ''}`}
               onClick={() => setTab('backup')}
             >
-              <div className="ss-tile-name">Backup &amp; Restore</div>
-              <div className="ss-tile-meta">
+              <div className="ss-ftab-t">Backup &amp; Restore</div>
+              <div className="ss-ftab-m">
                 {backup?.last?.status
                   ? `Last: ${backup.last.status}`
                   : 'Drive backups'}
@@ -231,80 +231,47 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
               type="button"
               role="tab"
               aria-selected={tab === 'log'}
-              className={`ss-tile${tab === 'log' ? ' active' : ''}`}
+              className={`ss-ftab${tab === 'log' ? ' active' : ''}`}
               onClick={() => setTab('log')}
             >
-              <div className="ss-tile-name">Activity log</div>
-              <div className="ss-tile-meta">{visibleLog.length} entries</div>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'fields'}
-              className={`ss-tile${tab === 'fields' ? ' active' : ''}`}
-              onClick={() => setTab('fields')}
-            >
-              <div className="ss-tile-name">Item Type Fields</div>
-              <div className="ss-tile-meta">Registration fields</div>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'movementTypes'}
-              className={`ss-tile${tab === 'movementTypes' ? ' active' : ''}`}
-              onClick={() => setTab('movementTypes')}
-              title="Configure the Move-to-status vocabulary"
-            >
-              <div className="ss-tile-name">Movement Types</div>
-              <div className="ss-tile-meta">Status vocabulary</div>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'sections'}
-              className={`ss-tile${tab === 'sections' ? ' active' : ''}`}
-              onClick={() => setTab('sections')}
-            >
-              <div className="ss-tile-name">Malkhana Sections</div>
-              <div className="ss-tile-meta">Racks &amp; storage</div>
+              <div className="ss-ftab-t">Activity log</div>
+              <div className="ss-ftab-m">{visibleLog.length} entries</div>
             </button>
 
             <button
               type="button"
               role="tab"
               aria-selected={isMoreTab}
-              className={`ss-tile ss-tile-more${isMoreTab ? ' active' : ''}`}
-              onClick={() => { if (!isMoreTab) setTab('thresholds'); }}
+              className={`ss-ftab${isMoreTab ? ' active' : ''}`}
+              onClick={() => setTab('movements')}
             >
-              <div className="ss-tile-name">More</div>
-              <div className="ss-tile-meta">3 extra tools</div>
+              <div className="ss-ftab-t">Movement Logs</div>
+              <div className="ss-ftab-m">Read-only history</div>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'sections'}
+              className={`ss-ftab${tab === 'sections' ? ' active' : ''}`}
+              onClick={() => setTab('sections')}
+            >
+              <div className="ss-ftab-t">Manage Malkhana</div>
+              <div className="ss-ftab-m">Sections &amp; fields</div>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'movementTypes'}
+              className={`ss-ftab${tab === 'movementTypes' ? ' active' : ''}`}
+              onClick={() => setTab('movementTypes')}
+              title="Configure the Move-to-status vocabulary"
+            >
+              <div className="ss-ftab-t">Manage Movements</div>
+              <div className="ss-ftab-m">Status options</div>
             </button>
           </div>
-
-          {isMoreTab && (
-            <div className="ss-more-chips" role="tablist" aria-label="More system tools">
-              <button
-                className={`ss-more-chip${tab === 'thresholds' ? ' active' : ''}`}
-                type="button"
-                onClick={() => setTab('thresholds')}
-              >Alert Thresholds</button>
-              {onOpenItemTypeManager && (
-                <button
-                  className="ss-more-chip"
-                  type="button"
-                  onClick={() => { onOpenItemTypeManager(); }}
-                >Item Types</button>
-              )}
-              <button
-                className={`ss-more-chip${tab === 'movements' ? ' active' : ''}`}
-                type="button"
-                onClick={() => setTab('movements')}
-              >Movement Logs</button>
-            </div>
-          )}
         </>
       ) : (
         <div className="settings-focus-head">
@@ -559,12 +526,9 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
         <MovementTypesManager />
       )}
       {activeTab === 'sections' && (
-        <SectionsManagerModal
-          open
-          inline
+        <ManageSectionsItems
           racks={racks}
-          onClose={() => setTab('backup')}
-          onSaved={(nextRacks) => {
+          onRacksChange={(nextRacks) => {
             if (onRacksChange) onRacksChange(nextRacks);
             else if (onOpenSectionsManager) onOpenSectionsManager();
           }}
@@ -1843,11 +1807,6 @@ function MovementLogsManager() {
         || (r.docRef || '').toLowerCase().includes(f);
   });
 
-  function startCreate() {
-    setCreating(emptyMovementDraft());
-    setEditing(null);
-    setMsg(null);
-  }
   function startEdit(r: MovementLogRow) {
     setEditing({ id: r.id, draft: {
       caseId: r.caseId,
@@ -1986,7 +1945,7 @@ function MovementLogsManager() {
   return (
     <div>
       <div className="sub" style={{ marginBottom: 12 }}>
-        Add, edit, or remove <b>movement log rows</b> for any case. Changes apply immediately to the case timeline, the register's Last Movement Date column, and the dashboard's recent activity. Every change is recorded in the <b>Activity log</b> with the signed-in MM's ID.
+        Read-only <b>movement log history</b> across all cases. New movements are recorded directly from each Case Property page or QR Scan.
       </div>
 
       <div className="scan-bar">
@@ -1996,30 +1955,8 @@ function MovementLogsManager() {
           value={filter}
           onChange={e => setFilter(e.target.value)}
         />
-        <button className="btn" type="button" onClick={startCreate} disabled={busy || !!editing}>+ Add log</button>
-        <button className="btn ghost" type="button" onClick={reload} disabled={busy}>Refresh</button>
+        <button className="btn ghost" type="button" onClick={reload}>Refresh</button>
       </div>
-
-      {creating && (
-        <>
-          {renderForm(creating, setCreating)}
-          <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-            <button className="btn" type="button" onClick={saveCreate} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-            <button className="btn ghost" type="button" onClick={cancelDraft} disabled={busy}>Cancel</button>
-          </div>
-        </>
-      )}
-
-      {editing && (
-        <>
-          <div className="sub" style={{ margin: '8px 0 0' }}>Editing movement #{editing.id}</div>
-          {renderForm(editing.draft, (next) => setEditing({ ...editing, draft: next }))}
-          <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-            <button className="btn" type="button" onClick={saveEdit} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-            <button className="btn ghost" type="button" onClick={cancelDraft} disabled={busy}>Cancel</button>
-          </div>
-        </>
-      )}
 
       {msg && <div className={`form-msg show ${msg.kind}`} style={{ marginTop: 8 }}>{msg.text}</div>}
 
@@ -2029,46 +1966,38 @@ function MovementLogsManager() {
           : filtered.length === 0
             ? <div className="sub" style={{ padding: 14, textAlign: 'center' }}>
                 {rows.length === 0
-                  ? 'No movement logs yet. Use “Add log” above to create the first one.'
+                  ? 'No movement logs yet. Log a movement from a Case Property page.'
                   : 'No movement logs match the current filter.'}
               </div>
-            : filtered.map(r => {
-                const isEditing = editing?.id === r.id;
-                return (
-                  <div key={r.id} className="audit-row tone-info">
-                    <div className="audit-row-left">
-                      <span className="audit-action tone-info">#{r.id}</span>
-                      <span className="audit-target">{r.caseId}</span>
-                    </div>
-                    <div className="audit-row-right">
-                      <span className="audit-detail">
-                        <b>{r.fromLocation && r.fromLocation !== '—' ? r.fromLocation : 'New'}</b>
-                        <span style={{ color: 'var(--slate-soft)', margin: '0 6px' }}>→</span>
-                        <b>{r.toLocation || '—'}</b>
-                        {r.purpose ? <> · <i>{r.purpose}</i></> : null}
-                        {r.docRef ? <> · doc: {r.docRef}</> : null}
-                      </span>
-                    </div>
-                    <div className="audit-row-foot">
-                      <span className="audit-user">
-                        <span className="audit-user-name">by {r.movedBy || '—'}</span>
-                      </span>
-                      <span className="audit-time">{fmtMovementTime(r.timestamp)}</span>
-                      <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-                        <button type="button" className="icon-btn tiny" disabled={busy || isEditing || !!creating} onClick={() => startEdit(r)}>✎</button>
-                        <button type="button" className="icon-btn tiny" disabled={busy || isEditing} title="Delete"
-                          onClick={() => removeRow(r)}
-                          style={{ color: 'var(--seal-red)', borderColor: 'var(--seal-red)' }}>×</button>
-                      </span>
-                    </div>
+            : filtered.map(r => (
+                <div key={r.id} className="audit-row tone-info">
+                  <div className="audit-row-left">
+                    <span className="audit-action tone-info">#{r.id}</span>
+                    <span className="audit-target">{r.caseId}</span>
                   </div>
-                );
-              })
+                  <div className="audit-row-right">
+                    <span className="audit-detail">
+                      <b>{r.fromLocation && r.fromLocation !== '—' ? r.fromLocation : 'New'}</b>
+                      <span style={{ color: 'var(--slate-soft)', margin: '0 6px' }}>→</span>
+                      <b>{r.toLocation || '—'}</b>
+                      {r.purpose ? <> · <i>{r.purpose}</i></> : null}
+                      {r.docRef ? <> · doc: {r.docRef}</> : null}
+                    </span>
+                  </div>
+                  <div className="audit-row-foot">
+                    <span className="audit-user">
+                      <span className="audit-user-name">by {r.movedBy || '—'}</span>
+                    </span>
+                    <span style={{ color: 'var(--slate-soft)', margin: '0 6px' }}>·</span>
+                    <span className="audit-time">{fmtMovementTime(r.timestamp)}</span>
+                  </div>
+                </div>
+              ))
         }
       </div>
 
       <div className="form-actions">
-        <button className="btn ghost" onClick={reload} disabled={busy}>Refresh</button>
+        <button className="btn ghost" onClick={reload}>Refresh</button>
       </div>
     </div>
   );

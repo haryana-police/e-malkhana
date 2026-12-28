@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import type { CaseRow, CaseStatus } from '../types';
 
@@ -121,6 +122,162 @@ function usSectionText(c: CaseRow): string {
   return '';
 }
 
+function isOtherMalkhanaRow(c: CaseRow): boolean {
+  if (/dusra\s*malkhana|other\s*malkhana/i.test(c.sectionName || '')) return true;
+  const anyC = c as any;
+  if (typeof anyC.physicalStorage === 'string' && /^other\s*malkhana/i.test(anyC.physicalStorage.trim())) return true;
+  if (Array.isArray(anyC.fields)) {
+    return anyC.fields.some((f: any) =>
+      (f?.key === 'other_malkhana_station' || f?.key === 'other_malkhana_fir') &&
+      String(f?.value || '').trim() !== ''
+    );
+  }
+  return false;
+}
+
+function getOtherMalkhanaStation(c: CaseRow): string {
+  const anyC = c as any;
+  if (Array.isArray(anyC.fields)) {
+    const hit = anyC.fields.find((f: any) => f?.key === 'other_malkhana_station' && String(f?.value || '').trim() !== '');
+    if (hit) return String(hit.value).trim();
+  }
+  if (typeof anyC.physicalStorage === 'string' && /^other\s*malkhana\s*:/i.test(anyC.physicalStorage.trim())) {
+    return anyC.physicalStorage.replace(/^other\s*malkhana\s*:\s*/i, '').trim();
+  }
+  return '';
+}
+
+function groupChipsByAct(chips: { code: string; title: string }[]): { act: string; nums: string[] }[] {
+  const map = new Map<string, string[]>();
+  for (const ch of chips) {
+    const code = ch.code.trim();
+    const m = code.match(/^([A-Za-z][A-Za-z0-9./ -]*?)\s+(\S+)$/);
+    const act = m ? m[1].trim() : 'Other';
+    const num = m ? m[2].trim() : code;
+    if (!map.has(act)) map.set(act, []);
+    map.get(act)!.push(num);
+  }
+  return Array.from(map.entries()).map(([act, nums]) => ({ act, nums }));
+}
+
+function SectionChipsCell({ chips, caseKey }: { chips: { code: string; title: string }[]; caseKey: string }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+
+  function togglePopover() {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const el = wrapRef.current;
+    if (el) {
+      const rect = el.getBoundingClientRect();
+      const popWidth = 250;
+      const left = Math.max(10, Math.min(rect.left, window.innerWidth - popWidth - 10));
+      const estHeight = 140;
+      const openUp = rect.bottom + estHeight + 12 > window.innerHeight && rect.top > estHeight;
+      setPos({
+        top: openUp ? Math.max(10, rect.top - 8) : rect.bottom + 6,
+        left,
+      });
+    }
+    setOpen(true);
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (ev: MouseEvent) => {
+      const t = ev.target as Node;
+      if (wrapRef.current?.contains(t) || popRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onScrollOrResize = () => setOpen(false);
+    document.addEventListener('mousedown', onDocClick);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [open]);
+
+  if (!chips.length) return <td className="us-section">—</td>;
+
+  const fullTitle = chips.map(ch => ch.title).join('\n');
+
+  // 1–2 sections: keep exact normal chips
+  if (chips.length <= 2) {
+    return (
+      <td className="us-section" title={fullTitle}>
+        <div className="us-chip-list">
+          {chips.map((ch, idx) => (
+            <span key={idx} className="us-chip" title={ch.title}>{ch.code}</span>
+          ))}
+        </div>
+      </td>
+    );
+  }
+
+  // 3+ sections: Act-wise grouped, max 2 Act pills + "+N more"
+  const groups = groupChipsByAct(chips);
+  const visible = groups.slice(0, 2);
+  const hiddenCount = groups.length - visible.length;
+
+  return (
+    <td className="us-section" title={fullTitle}>
+      <div className="us-pop-anchor" ref={wrapRef} onClick={e => e.stopPropagation()}>
+        <div className="us-chip-list">
+          {visible.map(g => (
+            <button
+              key={g.act}
+              type="button"
+              className="us-chip us-chip-group"
+              onClick={togglePopover}
+              title={`${g.act}: ${g.nums.join(', ')}`}
+            >
+              {g.act} <b>({g.nums.length})</b>
+            </button>
+          ))}
+          {hiddenCount > 0 && (
+            <button
+              type="button"
+              className="us-chip us-chip-more"
+              onClick={togglePopover}
+              title={`Show all ${groups.length} Acts (${chips.length} sections)`}
+            >
+              +{hiddenCount} more
+            </button>
+          )}
+        </div>
+        {open && pos && createPortal(
+          <div
+            ref={popRef}
+            className="us-popover us-popover-portal"
+            role="dialog"
+            aria-label={`Sections for ${caseKey}`}
+            style={{ top: pos.top, left: pos.left }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="us-popover-head">
+              <span>{groups.length} {groups.length === 1 ? 'Act' : 'Acts'} · {chips.length} Sections</span>
+              <span>{caseKey}</span>
+            </div>
+            {groups.map(g => (
+              <div key={g.act} className="us-popover-row">
+                <b>{g.act} ({g.nums.length}):</b> {g.nums.join(', ')}
+              </div>
+            ))}
+          </div>,
+          document.body
+        )}
+      </div>
+    </td>
+  );
+}
+
 function usSectionChips(c: CaseRow): { code: string; title: string }[] {
   if (c.legalSections && c.legalSections.length) {
     return c.legalSections.map((s, i) => {
@@ -214,7 +371,7 @@ export function RegisterTable({
   function cellText(c: CaseRow, key: ColKey): string {
     switch (key) {
       case 'id': return c.firNo || c.id;   // search matches the visible FIR/DD, not the hidden Sr. No.
-      case 'firDate': return c.firDate || '';
+      case 'firDate': return c.createdAt ? formatShortDate(c.createdAt) : '';
       case 'usSection': return usSectionText(c);
       case 'category': return c.itemType || '';
       case 'location': return c.sectionName || '';
@@ -300,24 +457,20 @@ export function RegisterTable({
       },
     },
     firDate: {
-      key: 'firDate', label: 'FIR Date', className: 'col-firdate',
-      render: (c) => <td className="date-col">{formatShortDate(c.firDate)}</td>,
+      key: 'firDate', label: 'Entry Date', className: 'col-firdate',
+      render: (c) => {
+        if (!c.createdAt) return <td className="date-col">—</td>;
+        const d = new Date(c.createdAt);
+        if (isNaN(d.getTime())) return <td className="date-col">{formatShortDate(c.createdAt)}</td>;
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const yyyy = d.getFullYear();
+        return <td className="date-col" style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>{`${dd}-${mm}-${yyyy}`}</td>;
+      },
     },
     usSection: {
       key: 'usSection', label: 'Section (U/S)', className: 'col-us',
-      render: (c) => {
-        const chips = usSectionChips(c);
-        if (!chips.length) return <td className="us-section">—</td>;
-        return (
-          <td className="us-section" title={chips.map(ch => ch.title).join('\n')}>
-            <div className="us-chip-list">
-              {chips.map((ch, idx) => (
-                <span key={idx} className="us-chip" title={ch.title}>{ch.code}</span>
-              ))}
-            </div>
-          </td>
-        );
-      },
+      render: (c) => <SectionChipsCell chips={usSectionChips(c)} caseKey={c.id || c.itemId} />,
     },
     category: {
       key: 'category', label: 'Category of Item', className: 'col-category',
@@ -338,23 +491,31 @@ export function RegisterTable({
     },
     location: {
       key: 'location', label: 'Location', className: 'col-location',
-      render: (c) => (
-        <td>
-          {c.section && c.sectionName ? (
-            <span
-              className="section-tag"
-              style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              onClick={(e) => { e.stopPropagation(); if (onClearSection) onClearSection(); }}
-              title={`Part ${c.section?.replace('PART ', '') || '?'} — click rack name in sidebar to filter`}
-            >
-              <small style={{ opacity: 0.7, fontWeight: 500 }}>{c.section?.replace('PART ', '')}</small>
-              <span>{c.sectionName}</span>
-            </span>
-          ) : (
-            <span style={{ color: 'var(--text-muted, #999)', fontStyle: 'italic' }}>Not Selected</span>
-          )}
-        </td>
-      ),
+      render: (c) => {
+        const isOther = isOtherMalkhanaRow(c);
+        const otherSt = isOther ? getOtherMalkhanaStation(c) : '';
+        return (
+          <td>
+            {c.section && c.sectionName ? (
+              <span
+                className="section-tag"
+                style={{
+                  cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6,
+                  ...(isOther ? { background: '#fff4df', borderColor: '#e7c896', color: '#7a4604' } : {}),
+                }}
+                onClick={(e) => { e.stopPropagation(); if (onClearSection) onClearSection(); }}
+                title={isOther
+                  ? `Other Malkhana${otherSt ? ` — ${otherSt}` : ''}`
+                  : `Part ${c.section?.replace('PART ', '') || '?'} — click rack name in sidebar to filter`}
+              >
+                <span>{isOther ? 'Other Malkhana' : c.sectionName}</span>
+              </span>
+            ) : (
+              <span style={{ color: 'var(--text-muted, #999)', fontStyle: 'italic' }}>Not Selected</span>
+            )}
+          </td>
+        );
+      },
     },
     receivedBy: {
       key: 'receivedBy', label: 'Received By', className: 'col-received',
@@ -362,11 +523,24 @@ export function RegisterTable({
     },
     status: {
       key: 'status', label: 'Status', className: 'col-status',
-      render: (c) => (
-        <td className="col-status">
-          <span className={`stamp ${statusClass(c.status)}`} title={c.status}>{shortStatusLabel(c.status)}</span>
-        </td>
-      ),
+      render: (c) => {
+        const showOther = c.status === 'In Malkhana' && isOtherMalkhanaRow(c);
+        return (
+          <td className="col-status">
+            {showOther ? (
+              <span
+                className="stamp s-seized"
+                style={{ color: '#9a5b08', background: '#fff4df', borderColor: '#d9b06c' }}
+                title={getOtherMalkhanaStation(c) ? `Other Malkhana: ${getOtherMalkhanaStation(c)}` : 'Stored in another police station malkhana'}
+              >
+                Other Malkhana
+              </span>
+            ) : (
+              <span className={`stamp ${statusClass(c.status)}`} title={c.status}>{shortStatusLabel(c.status)}</span>
+            )}
+          </td>
+        );
+      },
     },
     lastMovement: {
       key: 'lastMovement', label: 'Last Move', className: 'col-lastmove',
@@ -417,6 +591,7 @@ export function RegisterTable({
         || c.itemType.toLowerCase().includes(f)
         || (c.description || c.itemSub || '').toLowerCase().includes(f)
         || (c.receivedBy || '').toLowerCase().includes(f)
+        || (c.createdAt || '').toLowerCase().includes(f)
         || (c.firDate || '').toLowerCase().includes(f)
         || c.sectionName.toLowerCase().includes(f)
         || us.includes(f)
@@ -511,7 +686,7 @@ export function RegisterTable({
         </div>
       )}
 
-      {colFilterCount > 0 && (
+      {TEXT_COLS.some(isColFiltered) && (
         <div className="section-banner" style={{ background: 'rgba(140,122,84,0.10)', borderColor: 'var(--khaki)' }}>
           Column filters:{' '}
           {TEXT_COLS.filter(isColFiltered).map(key => (
@@ -519,11 +694,6 @@ export function RegisterTable({
               <button className="section-banner-clear" onClick={() => clearColFilter(key)}>×</button>
             </span>
           ))}
-          {statusFilter.length > 0 && (
-            <span className="cfp-chip">Status: <b>{statusFilter.join(' / ')}</b>
-              <button className="section-banner-clear" onClick={() => setStatusFilter([])}>×</button>
-            </span>
-          )}
         </div>
       )}
 

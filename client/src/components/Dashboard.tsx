@@ -13,8 +13,20 @@ import {
   type SectionOpt,
 } from './FiltersBar';
 import { api } from '../api';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { jsPDF } from 'jspdf';
+import hpLogo from '../assets/hp-logo.jpg';
+
+function shortStationLabel(station: string): string {
+  const s = station.trim();
+  if (!s) return 'Station';
+  return s
+    .replace(/^Test Police Station\s*/i, 'Test PS ')
+    .replace(/^PS\s+/i, '')
+    .replace(/\s+Police Station\s+Panipat$/i, '')
+    .replace(/\s+Panipat$/i, '')
+    .trim() || s;
+}
 
 function exportExcelCsv(filename: string, headers: string[], rows: (string | number)[][]) {
   const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -78,6 +90,7 @@ interface Props {
   onOpenRegister: () => void;
   onChangeStatus: (c: CaseRow) => void;
   onDownloadReport: (format: 'xlsx' | 'pdf' | 'html') => void;
+  onLogout?: () => void;
 }
 
 type TileId = 'all' | 'pending' | 'expert' | 'fsl' | 'transfer' | 'inspection';
@@ -94,8 +107,26 @@ interface TileSpec {
 export function Dashboard({
   stats, movements, alerts, totalCases, cases, racks, user,
   onStatClick, onOpenTag, onOpenTimeline,
-  onOpenScan, onOpenRegister, onChangeStatus, onDownloadReport,
+  onOpenScan, onOpenRegister, onChangeStatus, onDownloadReport, onLogout,
 }: Props) {
+  const [deskOpen, setDeskOpen] = useState(false);
+  const deskRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!deskOpen) return;
+    const onDocClick = (ev: MouseEvent) => {
+      if (deskRef.current && !deskRef.current.contains(ev.target as Node)) {
+        setDeskOpen(false);
+      }
+    };
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setDeskOpen(false); };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [deskOpen]);
   const MOVE_PAGE_SIZE = 5;
   const [movePage, setMovePage] = useState(1);
   const [bottomTab, setBottomTab] = useState<'cases' | 'moves' | 'alerts'>('cases');
@@ -299,19 +330,83 @@ export function Dashboard({
     <div className="view active" id="view-dashboard">
       <div className="page-head">
         <h1>Malkhana Dashboard</h1>
-        {(stats.station || user) && (
-          <div className="dash-user-pill" title={user ? `Signed in as ${user.name}` : undefined}>
-            <span className="dash-user-dot" aria-hidden="true" />
-            {stats.station && <span>{stats.station}</span>}
-            {stats.station && user?.name && <span className="dash-user-sep">·</span>}
-            {user?.name && <span>{user.name}</span>}
-            {user?.designation && (
-              <span className="dash-user-role">
-                {String(user.designation).replace(/Malkhana Moharrir/i, 'MM')}
-              </span>
-            )}
-          </div>
-        )}
+        {(user?.station || stats.station || user?.designation) && (() => {
+          const fullStation = user?.station || stats.station || '';
+          const shortStation = shortStationLabel(fullStation);
+          const roleShort = user?.designation
+            ? (/malkhana\s*moharrir|\bmm\b/i.test(user.designation)
+                ? 'MM'
+                : /\bsho\b/i.test(user.designation)
+                  ? 'SHO'
+                  : /\bdev\b|developer/i.test(user.designation)
+                    ? 'DEV'
+                    : user.designation)
+            : '';
+          return (
+            <div className="desk-anchor" ref={deskRef}>
+              <button
+                type="button"
+                className={`desk-pill${deskOpen ? ' open' : ''}`}
+                onClick={() => setDeskOpen(v => !v)}
+                aria-expanded={deskOpen}
+                aria-haspopup="menu"
+                title={user ? `Active desk: ${user.name} · ${fullStation}` : fullStation}
+              >
+                <span className="desk-shield" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M12 2L4 5v6c0 5 3.5 9.7 8 11 4.5-1.3 8-6 8-11V5l-8-3z" />
+                    <circle cx="12" cy="11" r="2.5" />
+                  </svg>
+                  <span className="desk-live" />
+                </span>
+                <span className="desk-pill-label">{shortStation}</span>
+                <span className="desk-chev" aria-hidden="true">▾</span>
+              </button>
+
+              {deskOpen && (
+                <div className="desk-menu" role="menu">
+                  <div className="dm-top">
+                    <div className="dm-head">
+                      <img src={hpLogo} alt="Haryana Police" className="dm-emblem" />
+                      <div className="dm-head-text">
+                        <div className="dm-desk-row">
+                          <span className="dm-desk-lbl">ACTIVE DESK</span>
+                          {roleShort && <span className="dm-role-badge">{roleShort}</span>}
+                        </div>
+                        {user && (
+                          <div className="dm-officer-sub">
+                            {user.name}{user.id ? ` · ${user.id}` : ''}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="dm-unit-box">
+                      <div className="dm-unit-lbl">Assigned Unit / Station</div>
+                      <div className="dm-unit-val">{fullStation || '—'}</div>
+                    </div>
+                  </div>
+                  {onLogout && (
+                    <div className="dm-actions">
+                      <button
+                        type="button"
+                        className="dm-item"
+                        role="menuitem"
+                        onClick={() => { setDeskOpen(false); onLogout(); }}
+                      >
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                          <polyline points="16 17 21 12 16 7" />
+                          <line x1="21" y1="12" x2="9" y2="12" />
+                        </svg>
+                        <span>Sign Out</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Active-filter summary chips */}

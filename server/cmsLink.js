@@ -262,7 +262,7 @@ const FIR_SEARCH_SQL = `
               AND (regexp_match(payload->>'firNumber', '(\\d+)\\s*/\\s*(\\d{4})'))[1]::int = $4
               AND ($5::int IS NULL OR (regexp_match(payload->>'firNumber', '(\\d+)\\s*/\\s*(\\d{4})'))[2]::int = $5))
          )
-     AND ($3::text IS NULL OR regexp_replace(lower(COALESCE(payload->>'policeStation', '')), '[^a-z0-9]', '', 'g') LIKE $3)
+     AND ($3::text IS NULL OR regexp_replace(regexp_replace(lower(COALESCE(payload->>'policeStation', '')), '[^a-z0-9]', '', 'g'), 'policestation', '', 'g') LIKE $3)
    ORDER BY NULLIF(payload->>'firDate','') DESC NULLS LAST, payload->>'firNumber' DESC
    LIMIT $2`;
 
@@ -280,7 +280,7 @@ const GD_SEARCH_SQL = `
           OR subject ILIKE $1
           OR "policeStation" ILIKE $1
          )
-     AND ($3::text IS NULL OR regexp_replace(lower(COALESCE("policeStation", '')), '[^a-z0-9]', '', 'g') LIKE $3)
+     AND ($3::text IS NULL OR regexp_replace(regexp_replace(lower(COALESCE("policeStation", '')), '[^a-z0-9]', '', 'g'), 'policestation', '', 'g') LIKE $3)
    ORDER BY "gdDate" DESC, "gdNumber" DESC
    LIMIT $2`;
 
@@ -289,7 +289,7 @@ const FIR_EMBEDDED_GD_SQL = `
     FROM "FirRecord"
    WHERE COALESCE(payload->>'gdNumber', payload->>'gdEntryNumber', '') <> ''
      AND ($1 = '' OR COALESCE(payload->>'gdNumber', payload->>'gdEntryNumber', '') ILIKE $1 OR payload->>'firNumber' ILIKE $1)
-     AND ($3::text IS NULL OR regexp_replace(lower(COALESCE(payload->>'policeStation', '')), '[^a-z0-9]', '', 'g') LIKE $3)
+     AND ($3::text IS NULL OR regexp_replace(regexp_replace(lower(COALESCE(payload->>'policeStation', '')), '[^a-z0-9]', '', 'g'), 'policestation', '', 'g') LIKE $3)
    ORDER BY NULLIF(payload->>'firDate','') DESC NULLS LAST, payload->>'firNumber' DESC
    LIMIT $2`;
 

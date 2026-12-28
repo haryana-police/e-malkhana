@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 
 const DEFAULT_ENDPOINT = 'https://crid.cerfgs.com/index.php/sendmsg';
 const DEFAULT_TEMPLATE_LOGIN =
-  'Your OTP for registration on {#alp#} is {#alp#}. Valid for 03 minutes. Cyber & IT Wing, Haryana Police, Govt. Of Haryana.';
+  'Your OTP for login on {#alp#} is {#alp#}. Valid for 03 minutes. Cyber & IT Wing, Haryana Police, Govt. Of Haryana.';
 
 export function smsConfig() {
   return {

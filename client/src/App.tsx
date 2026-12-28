@@ -10,6 +10,7 @@ import { Dashboard } from './components/Dashboard';
 import { CaseProperty } from './components/CaseProperty';
 import { Alerts } from './components/Alerts';
 import { MalkhanaLocations } from './components/MalkhanaLocations';
+import { ManageSectionsItems } from './components/ManageSectionsItems';
 import { Movements } from './components/Movements';
 import { Templates } from './components/Templates';
 import { Inspection } from './components/Inspection';
@@ -170,6 +171,9 @@ export default function App() {
     // same object reference as the previously stored user (logout → login
     // with the same MM, or page refresh that re-hydrates the same user).
     setReloadKey(k => k + 1);
+    if (location.pathname === '/login' || location.pathname === '/') {
+      navigate('/dashboard', { replace: true });
+    }
   }
 
   // -------- app state --------
@@ -507,6 +511,7 @@ export default function App() {
                 onOpenRegister={() => navigate('/caseproperty/new')}
                 onChangeStatus={setChangeCase}
                 onDownloadReport={onDownloadReport}
+                onLogout={handleLogout}
               />
             } />
             <Route path="/dashboard" element={
@@ -525,6 +530,7 @@ export default function App() {
                 onOpenRegister={() => navigate('/caseproperty/new')}
                 onChangeStatus={setChangeCase}
                 onDownloadReport={onDownloadReport}
+                onLogout={handleLogout}
               />
             } />
             <Route path="/caseproperty" element={
@@ -632,7 +638,12 @@ export default function App() {
               <MalkhanaLocations
                 cases={data.cases}
                 racks={data.racks}
-                onManageSections={() => setOpenSectionsManager(true)}
+              />
+            } />
+            <Route path="/locations/manage" element={
+              <ManageSectionsItems
+                racks={data.racks}
+                onRacksChange={onRacksChange}
               />
             } />
             <Route path="/alerts" element={
@@ -657,6 +668,7 @@ export default function App() {
                 onOpenRegister={() => navigate('/caseproperty/new')}
                 onChangeStatus={setChangeCase}
                 onDownloadReport={onDownloadReport}
+                onLogout={handleLogout}
               />
             } />
           </Routes>
