@@ -151,13 +151,15 @@ function StatusCell({ c }: { c: CaseRow }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const lastHoverRef = useRef(0);
 
   const showOther = c.status === 'In Malkhana' && isOtherMalkhanaRow(c);
   const activeSplits = Array.isArray(c.splitStatuses) ? c.splitStatuses : [];
   const hasMulti = activeSplits.length >= 2;
 
-  function openHover() {
+  function openHover(fromHover = false) {
     if (!hasMulti || !wrapRef.current) return;
+    if (fromHover) lastHoverRef.current = Date.now();
     const rect = wrapRef.current.getBoundingClientRect();
     const popWidth = 270;
     const left = Math.max(10, Math.min(rect.right - popWidth, window.innerWidth - popWidth - 10));
@@ -175,9 +177,15 @@ function StatusCell({ c }: { c: CaseRow }) {
       <div
         ref={wrapRef}
         className={`st-wrap${hasMulti ? ' has-multi' : ''}`}
-        onMouseEnter={openHover}
+        onMouseEnter={() => openHover(true)}
         onMouseLeave={() => setOpen(false)}
-        onClick={e => { if (hasMulti) { e.stopPropagation(); if (open) setOpen(false); else openHover(); } }}
+        onClick={e => {
+          if (!hasMulti) return;
+          e.stopPropagation();
+          if (open && Date.now() - lastHoverRef.current < 350) return;
+          if (open) setOpen(false);
+          else openHover(false);
+        }}
       >
         {showOther ? (
           <span
@@ -246,25 +254,30 @@ function SectionChipsCell({ chips, caseKey }: { chips: { code: string; title: st
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
+  const lastHoverRef = useRef(0);
 
-  function togglePopover() {
-    if (open) {
-      setOpen(false);
-      return;
-    }
+  function openPopover(fromHover = false) {
+    if (fromHover) lastHoverRef.current = Date.now();
     const el = wrapRef.current;
     if (el) {
       const rect = el.getBoundingClientRect();
-      const popWidth = 250;
+      const popWidth = 265;
       const left = Math.max(10, Math.min(rect.left, window.innerWidth - popWidth - 10));
-      const estHeight = 140;
+      const groupsCount = groupChipsByAct(chips).length;
+      const estHeight = Math.min(260, 48 + Math.max(chips.length, groupsCount) * 28);
       const openUp = rect.bottom + estHeight + 12 > window.innerHeight && rect.top > estHeight;
       setPos({
-        top: openUp ? Math.max(10, rect.top - 8) : rect.bottom + 6,
+        top: openUp ? Math.max(10, rect.top - estHeight - 6) : rect.bottom + 6,
         left,
       });
     }
     setOpen(true);
+  }
+
+  function togglePopover() {
+    if (open && Date.now() - lastHoverRef.current < 350) return;
+    if (open) setOpen(false);
+    else openPopover(false);
   }
 
   useEffect(() => {
@@ -287,50 +300,45 @@ function SectionChipsCell({ chips, caseKey }: { chips: { code: string; title: st
 
   if (!chips.length) return <td className="us-section">—</td>;
 
-  const fullTitle = chips.map(ch => ch.title).join('\n');
-
-  // 1–2 sections: keep exact normal chips
-  if (chips.length <= 2) {
-    return (
-      <td className="us-section" title={fullTitle}>
-        <div className="us-chip-list">
-          {chips.map((ch, idx) => (
-            <span key={idx} className="us-chip" title={ch.title}>{ch.code}</span>
-          ))}
-        </div>
-      </td>
-    );
-  }
-
-  // 3+ sections: Act-wise grouped, max 2 Act pills + "+N more"
   const groups = groupChipsByAct(chips);
-  const visible = groups.slice(0, 2);
-  const hiddenCount = groups.length - visible.length;
+  const isGrouped = chips.length > 2;
+  const visible = isGrouped ? groups.slice(0, 2) : [];
+  const hiddenCount = isGrouped ? groups.length - visible.length : 0;
 
   return (
-    <td className="us-section" title={fullTitle}>
-      <div className="us-pop-anchor" ref={wrapRef} onClick={e => e.stopPropagation()}>
+    <td className="us-section">
+      <div
+        className="us-pop-anchor"
+        ref={wrapRef}
+        onMouseEnter={() => openPopover(true)}
+        onMouseLeave={() => setOpen(false)}
+        onClick={e => { e.stopPropagation(); togglePopover(); }}
+      >
         <div className="us-chip-list">
-          {visible.map(g => (
-            <button
-              key={g.act}
-              type="button"
-              className="us-chip us-chip-group"
-              onClick={togglePopover}
-              title={`${g.act}: ${g.nums.join(', ')}`}
-            >
-              {g.act} <b>({g.nums.length})</b>
-            </button>
-          ))}
-          {hiddenCount > 0 && (
-            <button
-              type="button"
-              className="us-chip us-chip-more"
-              onClick={togglePopover}
-              title={`Show all ${groups.length} Acts (${chips.length} sections)`}
-            >
-              +{hiddenCount} more
-            </button>
+          {!isGrouped ? (
+            chips.map((ch, idx) => (
+              <span key={idx} className="us-chip" style={{ cursor: 'pointer' }}>{ch.code}</span>
+            ))
+          ) : (
+            <>
+              {visible.map(g => (
+                <button
+                  key={g.act}
+                  type="button"
+                  className="us-chip us-chip-group"
+                >
+                  {g.act} <b>({g.nums.length})</b>
+                </button>
+              ))}
+              {hiddenCount > 0 && (
+                <button
+                  type="button"
+                  className="us-chip us-chip-more"
+                >
+                  +{hiddenCount} more
+                </button>
+              )}
+            </>
           )}
         </div>
         {open && pos && createPortal(
@@ -339,18 +347,29 @@ function SectionChipsCell({ chips, caseKey }: { chips: { code: string; title: st
             className="us-popover us-popover-portal"
             role="dialog"
             aria-label={`Sections for ${caseKey}`}
-            style={{ top: pos.top, left: pos.left }}
+            style={{ top: pos.top, left: pos.left, width: 265 }}
+            onMouseEnter={() => setOpen(true)}
+            onMouseLeave={() => setOpen(false)}
             onClick={e => e.stopPropagation()}
           >
             <div className="us-popover-head">
-              <span>{groups.length} {groups.length === 1 ? 'Act' : 'Acts'} · {chips.length} Sections</span>
+              <span>{groups.length} {groups.length === 1 ? 'Act' : 'Acts'} · {chips.length} {chips.length === 1 ? 'Section' : 'Sections'}</span>
               <span>{caseKey}</span>
             </div>
-            {groups.map(g => (
-              <div key={g.act} className="us-popover-row">
-                <b>{g.act} ({g.nums.length}):</b> {g.nums.join(', ')}
-              </div>
-            ))}
+            {isGrouped ? (
+              groups.map(g => (
+                <div key={g.act} className="us-popover-row">
+                  <b>{g.act} ({g.nums.length}):</b> {g.nums.join(', ')}
+                </div>
+              ))
+            ) : (
+              chips.map((ch, i) => (
+                <div key={i} className="us-popover-row">
+                  <b>{ch.code}</b>
+                  {ch.title && ch.title !== ch.code ? ` — ${ch.title.replace(/^[^—]+—\s*/, '')}` : ''}
+                </div>
+              ))
+            )}
           </div>,
           document.body
         )}

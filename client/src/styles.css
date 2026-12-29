@@ -961,6 +961,37 @@
   }
 }
 
+/* ============ Mobile Audit Fix: Movement Logs Card Wrap ============ */
+@media (max-width: 640px){
+  .audit-row{
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 5px !important;
+    padding: 10px 12px !important;
+  }
+  .audit-row-left,
+  .audit-row-right{
+    width: 100% !important;
+    text-align: left !important;
+    justify-content: flex-start !important;
+  }
+  .audit-row-right .audit-detail{
+    display: block !important;
+    text-align: left !important;
+    white-space: normal !important;
+    word-break: break-word !important;
+    line-height: 1.4 !important;
+  }
+  .audit-row-foot{
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 2px 6px !important;
+    width: 100% !important;
+  }
+}
+
 .us-pop-anchor{
   position: relative;
   display: inline-block;
