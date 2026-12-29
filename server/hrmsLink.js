@@ -77,7 +77,14 @@ function pool() {
   return _pool;
 }
 
+let _hrmsDownUntil = 0;
+
 async function q(sql, params = []) {
+  if (Date.now() < _hrmsDownUntil) {
+    const e = new Error('HRMS temporarily offline (fast-circuit)');
+    e.hrmsUnavailable = true;
+    throw e;
+  }
   const p = pool();
   if (!p) {
     const e = new Error(_poolError || 'HRMS database not configured');
@@ -90,7 +97,8 @@ async function q(sql, params = []) {
     if (['25006', '42P01', '3D000', '28P01', '08006', '08001', '57P03'].includes(err.code)
       || /ECONNREFUSED|timeout|does not exist/i.test(err.message || '')) {
       err.hrmsUnavailable = true;
-      console.error('[hrms] unavailable:', err.message);
+      _hrmsDownUntil = Date.now() + 30_000;
+      console.error('[hrms] unavailable (fast-circuit 30s):', err.message);
     }
     throw err;
   }

@@ -76,16 +76,20 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
     if (open || asPage) {
       setMsg(null);
       setFieldErrors({});
-      api.alertConfig().then(setCfg).catch(e => setMsg({ kind: 'error', text: (e as Error).message }));
-      // load log when tab opened
-      api.audit({ limit: 200 }).then(setLog).catch(e => setLogError((e as Error).message));
-      // load backup status / log when settings opens or backup tab selected
-      if (!backup) {
-        api.backupStatus().then(setBackup).catch(() => {});
+      if (!cfg) {
+        api.alertConfig().then(setCfg).catch(e => setMsg({ kind: 'error', text: (e as Error).message }));
+      }
+      // Lazy-load heavy endpoints only when that tab is active & not yet cached
+      if (tab === 'log' && (!log || log.length === 0)) {
+        api.audit({ limit: 200 }).then(setLog).catch(e => setLogError((e as Error).message));
       }
       if (tab === 'backup') {
-        api.backupStatus().then(setBackup).catch(e => setBackupMsg({ kind: 'error', text: (e as Error).message }));
-        api.backupLog(20).then(setBackupLog).catch(() => {});
+        if (!backup) {
+          api.backupStatus().then(setBackup).catch(e => setBackupMsg({ kind: 'error', text: (e as Error).message }));
+        }
+        if (backupLog.length === 0) {
+          api.backupLog(20).then(setBackupLog).catch(() => {});
+        }
       }
     }
   }, [open, asPage, tab]);

@@ -207,8 +207,12 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
   const expandedInitials = user?.initials || (user?.name ? user.name.slice(0, 2).toUpperCase() : 'HP');
   const expandedRoleText = user?.designation ? `${user.rank ? `${user.rank} · ` : ''}${user.designation}` : '';
 
+  const isHoverOverlay = collapsed && hoverOpen && !mobileOpen;
+
   return (
-    <div className={rootClass} onMouseEnter={onRailEnter} onMouseLeave={onRailLeave}>
+    <>
+      {isHoverOverlay && <div className="sidebar-rail-spacer" aria-hidden="true" />}
+      <div className={rootClass} onMouseEnter={onRailEnter} onMouseLeave={onRailLeave}>
       <div>
         <div
           className="sidebar-brand"
@@ -318,5 +322,6 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
         )}
       </div>
     </div>
+    </>
   );
 }
