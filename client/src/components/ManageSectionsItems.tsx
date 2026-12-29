@@ -289,7 +289,7 @@ export function ManageSectionsItems({ racks, onRacksChange, embedded = false }: 
         <div className="msi-head">
           <div>
             <Link to="/locations" className="msi-back">← Back to Malkhana Sections</Link>
-            <h1 className="msi-title">Manage Sections</h1>
+            <h1 className="msi-title">Manage Sections <span style={{ fontSize: 16, fontWeight: 600, color: '#7c5c0c' }}>({sections.length})</span></h1>
             <div className="msi-sub">Add, rename, reorder, or toggle visibility of storage racks, almirahs &amp; yards for this station.</div>
           </div>
         </div>
@@ -300,12 +300,6 @@ export function ManageSectionsItems({ racks, onRacksChange, embedded = false }: 
       <div className="msi-card msi-single">
         {/* Single-column: Storage Sections (Locations) only */}
         <section className="msi-col msi-col-left msi-col-full">
-          <div className="msi-col-head">
-            <span className="msi-col-label">Malkhana Sections / Locations ({sections.length})</span>
-          </div>
-          <div className="msi-hint">
-            Manage physical storage racks, almirahs &amp; yards here (fixed global <b>Part X</b> + Green/Red per-station toggle). Custom fields &amp; item types are managed in <b>Manage Categories</b>.
-          </div>
 
           <div className="msi-list">
             {(() => {

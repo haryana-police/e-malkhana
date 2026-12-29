@@ -65,6 +65,9 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
   const [pinHint, setPinHint]       = useState('4-digit departmental PIN (default 1234)');
   const [scopeLabel, setScopeLabel] = useState('Panipat');
 
+  // Live HRMS active officers for the Panipat quick-login tab.
+  const [liveOfficers, setLiveOfficers] = useState<Sample[] | null>(null);
+
   useEffect(() => {
     api.loginConfig()
       .then(c => {
@@ -73,12 +76,32 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
         if (c.scopeLabel) setScopeLabel(c.scopeLabel);
       })
       .catch(() => { /* keep defaults */ });
+    api.hrmsQuickLogins()
+      .then(r => {
+        if (r?.ok && Array.isArray(r.officers) && r.officers.length > 0) {
+          setLiveOfficers(r.officers.map(o => ({
+            id: o.id,
+            name: o.name,
+            role: o.role,
+            district: 'Panipat' as DistrictKey,
+            station: o.station,
+            initials: o.initials,
+          })));
+        }
+      })
+      .catch(() => { /* fallback to static SAMPLE_IDS if HRMS temporarily unreachable */ });
   }, []);
+
+  const isLocalHost = typeof window !== 'undefined'
+    && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
   const filteredSamples = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return SAMPLE_IDS.filter(s => {
-      if (s.district !== districtFilter) return false;
+    const pool = districtFilter === 'Panipat' && liveOfficers && liveOfficers.length > 0
+      ? liveOfficers
+      : SAMPLE_IDS.filter(s => s.district === districtFilter);
+    return pool.filter(s => {
+      if (s.id === 'DEV-ADMIN' && !isLocalHost) return false;
       if (!q) return true;
       return (
         s.name.toLowerCase().includes(q) ||
@@ -87,7 +110,7 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
         s.id.toLowerCase().includes(q)
       );
     });
-  }, [search, districtFilter]);
+  }, [search, districtFilter, isLocalHost, liveOfficers]);
 
   useEffect(() => {
     if (!challengeId || resendLeft <= 0) return;

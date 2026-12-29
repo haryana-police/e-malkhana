@@ -45,7 +45,8 @@ import {
 } from './cmsLink.js';
 import {
   authenticate as hrmsAuthenticate, cachedUser as hrmsCachedUser,
-  status as hrmsStatus, unitOfficers as hrmsUnitOfficers, listStations as hrmsListStations, scopeLabel as hrmsScopeLabel,
+  status as hrmsStatus, unitOfficers as hrmsUnitOfficers, listStations as hrmsListStations,
+  quickLogins as hrmsQuickLogins, scopeLabel as hrmsScopeLabel,
 } from './hrmsLink.js';
 import { lookupOfficerForOtp as hrmsLookupOfficerForOtp } from './hrmsLink.js';
 import { isOtpLoginEnabled, startOtpChallenge, verifyOtpChallenge, OTP_TTL_MINUTES } from './otp.js';
@@ -770,6 +771,42 @@ app.post('/api/login', async (req, res) => {
   const raw = String(loginId || '').trim();
   const idKey = raw.toUpperCase();
   const nameKey = raw.toLowerCase().replace(/\s+/g, ' ').trim();
+
+  // Manual Developer Admin login (works on VM too even when quick-login is hidden
+  // or E_MALKHANA_LOCAL_LOGIN=off). Env overrides supported: DEV_ADMIN_UPC / DEV_ADMIN_PIN.
+  const devAdminUpc = String(process.env.DEV_ADMIN_UPC || 'DEV-ADMIN').trim().toUpperCase();
+  if (idKey === devAdminUpc) {
+    const supplied = String(password == null ? '' : password);
+    const envPin = process.env.DEV_ADMIN_PIN;
+    let ok = false;
+    if (envPin != null && String(envPin).length > 0) {
+      const a = Buffer.from(supplied);
+      const b = Buffer.from(String(envPin));
+      ok = a.length === b.length && crypto.timingSafeEqual(a, b);
+    } else {
+      const [salt, expectedHex] = 'emalkhana-dev-admin-v1:39911169ec7acfe39d4d5f9b29942ab4c6926cc18f5c65690f29b63ebc7cf9a7'.split(':');
+      const derived = crypto.scryptSync(supplied, salt, 32);
+      const expected = Buffer.from(expectedHex, 'hex');
+      ok = derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+    }
+    if (!ok) {
+      return res.status(401).json({ error: 'Wrong PIN.' });
+    }
+    const devUser = {
+      id: 'DEV-ADMIN',
+      initials: 'DA',
+      name: 'Developer Admin',
+      rank: 'Admin',
+      designation: 'Developer Admin',
+      station: 'Demo Data Sandbox (All Demo)',
+      source: 'LOCAL',
+    };
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.json({ user: devUser, station: devUser.station, asOf: formatAsOf(new Date()), authSource: 'LOCAL' });
+    await auditMm({ mm: { id: devUser.id, name: devUser.name } }, 'login', devUser.id, 'Developer Admin signed in');
+    return;
+  }
+
   // Local (demo / desk-created) accounts can be switched OFF for a real
   // deployment: E_MALKHANA_LOCAL_LOGIN=off leaves HRMS as the ONLY way in, so
   // no passwordless demo row can ever stand in for an officer.
@@ -3203,6 +3240,15 @@ app.get('/api/cms/gds/:gdNumber(*)', async (req, res, next) => {
 
 app.get('/api/hrms/status', async (_req, res, next) => {
   try { res.json(await hrmsStatus()); } catch (e) { next(e); }
+});
+
+// GET /api/hrms/quick-logins -> live active MM + SHO officers in district scope
+app.get('/api/hrms/quick-logins', async (_req, res, next) => {
+  try {
+    const officers = await hrmsQuickLogins();
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, officers });
+  } catch (e) { next(e); }
 });
 
 // GET /api/hrms/officers?unit=ps-chandnibagh -> MM + SHO of one station

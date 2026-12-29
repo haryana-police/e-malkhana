@@ -352,13 +352,13 @@ export function Dashboard({
                 aria-haspopup="menu"
                 title={user ? `Active desk: ${user.name} · ${fullStation}` : fullStation}
               >
-                <span className="desk-shield" aria-hidden="true">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M12 2L4 5v6c0 5 3.5 9.7 8 11 4.5-1.3 8-6 8-11V5l-8-3z" />
-                    <circle cx="12" cy="11" r="2.5" />
-                  </svg>
-                  <span className="desk-live" />
-                </span>
+                <span className="desk-dot" aria-hidden="true" />
+                {roleShort && (
+                  <>
+                    <span className="desk-pill-role">{roleShort}</span>
+                    <span className="desk-pill-sep" aria-hidden="true">·</span>
+                  </>
+                )}
                 <span className="desk-pill-label">{shortStation}</span>
                 <span className="desk-chev" aria-hidden="true">▾</span>
               </button>

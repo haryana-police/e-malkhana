@@ -492,6 +492,53 @@ export async function unitOfficers(unitId) {
 }
 
 /**
+ * All currently active MM + SHO officers in the configured district scope
+ * for the login screen's 1-Click panel. Matches authenticate() rules exactly
+ * so transferred or demoted officers disappear immediately.
+ */
+export async function quickLogins() {
+  try {
+    const ids = Array.from(await allowedUnits());
+    if (!ids.length) return [];
+    const { rows } = await q(
+      `SELECT p.upc, p.name, p.role, p.working_unit_id, u.name AS unit_name
+         FROM persons p
+         LEFT JOIN units u ON u.id = p.working_unit_id
+        WHERE p.working_unit_id = ANY($1::text[])
+          AND (
+            upper(trim(coalesce(p.role, ''))) IN ('SHO', 'SHO/IC', 'INCHARGE')
+            OR upper(trim(coalesce(p.role, ''))) LIKE 'INCHARGE %'
+            OR upper(trim(coalesce(p.role, ''))) LIKE '% INCHARGE'
+            OR upper(trim(coalesce(p.role, ''))) LIKE 'MM%'
+            OR upper(coalesce(p.role, '')) LIKE '%MALKHANA%MOHARRIR%'
+            OR upper(trim(coalesce(p.role, ''))) LIKE 'MOHARRIR%'
+          )
+        ORDER BY u.name NULLS LAST, p.name`,
+      [ids]
+    );
+    const out = rows
+      .map(r => ({ ...r, malkhanaRole: malkhanaRoleOf(r.role) }))
+      .filter(r => r.malkhanaRole && r.upc)
+      .map(r => ({
+        id: String(r.upc).toUpperCase(),
+        name: String(r.name || '').trim() || String(r.upc).toUpperCase(),
+        role: r.malkhanaRole,
+        station: String(r.unit_name || r.working_unit_id || '').trim(),
+        initials: initialsOf(r.name),
+      }));
+    out.sort((a, b) =>
+      a.station.localeCompare(b.station)
+      || (a.role === b.role ? 0 : a.role === 'SHO' ? -1 : 1)
+      || a.name.localeCompare(b.name)
+    );
+    return out;
+  } catch (e) {
+    if (e.hrmsUnavailable) return [];
+    throw e;
+  }
+}
+
+/**
  * List police stations in the configured district scope for transfer / Other Malkhana
  * dropdowns. Read-only, cached for 5 minutes.
  */

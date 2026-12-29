@@ -7,53 +7,48 @@
 .desk-pill{
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  background: var(--ink-navy);
-  color: #fff;
-  border: 2px solid var(--khaki);
-  border-radius: 999px;
-  padding: 4px 12px 4px 5px;
+  gap: 7px;
+  background: rgba(10, 37, 64, 0.05);
+  color: var(--ink-navy);
+  border: 1px solid rgba(10, 37, 64, 0.16);
+  border-radius: 8px;
+  padding: 6px 12px;
   cursor: pointer;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
-  line-height: 1;
-  box-shadow: 0 3px 10px rgba(14, 40, 65, 0.16), 0 0 0 1px rgba(184, 146, 47, 0.25);
-  transition: background 0.15s ease, transform 0.1s ease;
+  line-height: 1.2;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
-.desk-pill:hover{ background: var(--ink-navy-light); }
+.desk-pill:hover{
+  background: rgba(10, 37, 64, 0.09);
+  border-color: rgba(10, 37, 64, 0.24);
+}
+.desk-dot{
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #16a34a;
+  flex-shrink: 0;
+}
+.desk-pill-role{
+  color: var(--ink-navy);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.desk-pill-sep{
+  color: #a99f86;
+  font-weight: 400;
+}
 .desk-pill-label{
-  max-width: 155px;
+  max-width: 170px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.desk-shield{
-  position: relative;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1.5px solid var(--khaki-light);
-  color: var(--khaki-light);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.desk-live{
-  position: absolute;
-  right: -2px;
-  bottom: -1px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #10b981;
-  border: 1.5px solid var(--ink-navy);
-}
 .desk-chev{
   font-size: 10px;
-  color: var(--khaki-light);
+  color: var(--slate-soft);
   transition: transform 0.15s ease;
 }
 .desk-pill.open .desk-chev{ transform: rotate(180deg); }

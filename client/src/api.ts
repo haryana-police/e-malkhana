@@ -334,6 +334,7 @@ export const api = {
 
   // ---- HRMS officer link (READ-ONLY) — MM + SHO only ----------------------
   hrmsStatus:     () => get<RegisterLinkStatus>('/hrms/status'),
+  hrmsQuickLogins: () => get<{ ok: boolean; officers: { id: string; name: string; role: string; station: string; initials: string }[] }>('/hrms/quick-logins'),
   hrmsOfficers:   (unit: string) => get<{ upc: string; name: string; rank: string; role: string; station: string }[]>(`/hrms/officers?unit=${encodeURIComponent(unit)}`),
   hrmsStations:   () => get<string[]>('/hrms/stations'),
 
