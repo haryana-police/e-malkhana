@@ -502,8 +502,17 @@ export const api = {
     cleanupTargets: () => get<{ ok: boolean; targets: Record<string, { label: string; tables: string[]; rows: number }>; fullWipeTables: string[]; fullWipeRows: number }>('/admin/cleanup-targets'),
     cleanupRun:    (target: string) => send<{ ok: boolean; target: string; label: string; tables: string[]; cleared: number; error?: string }>('POST', '/admin/cleanup', { target, confirm: true }),
     roundDecimals: () => send<{ ok: boolean; touched: number; error?: string }>('POST', '/admin/round-decimals', { confirm: true }),
-    deployStatus: () => get<{ ok: boolean; enabled: boolean; note: string }>('/admin/deploy-status'),
-    deploy:       (reason?: string) => send<{ ok: boolean; status: number; accepted: boolean; body?: string; error?: string }>('POST', '/admin/deploy', { reason }),
+    deployStatus: () => get<{
+      ok: boolean;
+      enabled: boolean;
+      mode?: 'webhook' | 'vm' | 'disabled';
+      branch?: string;
+      commit?: string;
+      inProgress?: boolean;
+      lastLog?: string;
+      note: string;
+    }>('/admin/deploy-status'),
+    deploy:       (reason?: string) => send<{ ok: boolean; mode?: 'webhook' | 'vm'; status: number; accepted: boolean; body?: string; error?: string }>('POST', '/admin/deploy', { reason }),
     // admin: live data modification (dev bypass)
     adminEntries: (f: { from?: string; to?: string; firNo?: string; itemId?: string }) =>
       get<{ ok: boolean; count: number; rows: { itemId: string; firNo: string; dateOfReceipt: string; seizedTime: string; quantity: string; malkhanaLocation: string; status: string; createdAt: string }[] }>(

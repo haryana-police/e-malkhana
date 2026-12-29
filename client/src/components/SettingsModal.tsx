@@ -527,6 +527,7 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
       )}
       {activeTab === 'sections' && (
         <ManageSectionsItems
+          embedded
           racks={racks}
           onRacksChange={(nextRacks) => {
             if (onRacksChange) onRacksChange(nextRacks);
@@ -592,8 +593,29 @@ function BackupTabContent(_props: {
   const [backups, setBackups] = useState<{ filename: string; size: number; createdAt: string }[]>([]);
   const [listLoading, setListLoading] = useState(false);
   const [backupRunning, setBackupRunning] = useState(false);
+  const [gdriveBusy, setGdriveBusy] = useState(false);
   const [busyFile, setBusyFile] = useState<string | null>(null);
   const [toast, setToast] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
+
+  // Live IST server clock badge (updates every 30s)
+  const getIstNow = () => new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date());
+  const [serverClock, setServerClock] = useState(getIstNow);
+
+  // Manual CI/CD Deployment state (webhook OR direct VM git pull + build + restart)
+  const [deployEnabled, setDeployEnabled] = useState(false);
+  const [deployMode, setDeployMode] = useState<'webhook' | 'vm' | 'disabled'>('disabled');
+  const [deployBranch, setDeployBranch] = useState('main');
+  const [deployCommit, setDeployCommit] = useState('');
+  const [deployInProgress, setDeployInProgress] = useState(false);
+  const [deployLastLog, setDeployLastLog] = useState('');
+  const [deployNote, setDeployNote] = useState('');
+  const [deployBusy, setDeployBusy] = useState(false);
+  const [deployMsg, setDeployMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const fmtTime = (iso?: string) => iso
     ? new Date(iso).toLocaleString('en-IN', {
@@ -634,9 +656,28 @@ function BackupTabContent(_props: {
     }
   }
 
+  async function loadDeployStatus() {
+    try {
+      const r = await api.deployStatus();
+      setDeployEnabled(!!r.enabled);
+      setDeployMode(r.mode || (r.enabled ? 'webhook' : 'disabled'));
+      if (r.branch) setDeployBranch(r.branch);
+      setDeployCommit(r.commit || '');
+      setDeployInProgress(!!r.inProgress);
+      setDeployLastLog(r.lastLog || '');
+      setDeployNote(r.note || '');
+    } catch {
+      setDeployEnabled(false);
+      setDeployMode('disabled');
+    }
+  }
+
   useEffect(() => {
     loadSchedule();
     loadBackups();
+    loadDeployStatus();
+    const timer = window.setInterval(() => setServerClock(getIstNow()), 30000);
+    return () => window.clearInterval(timer);
   }, []);
 
   async function saveSchedule() {
@@ -704,6 +745,50 @@ function BackupTabContent(_props: {
       setToast({ kind: 'error', text: (e as Error).message });
     } finally {
       setBusyFile(null);
+    }
+  }
+
+  async function pullFromGdrive() {
+    setGdriveBusy(true); setToast(null);
+    try {
+      const r = await api.systemBackupGdriveLatest();
+      setToast({ kind: 'ok', text: `Downloaded latest backup from Google Drive: ${r.filename}` });
+    } catch (e) {
+      setToast({ kind: 'error', text: (e as Error).message });
+    } finally {
+      setGdriveBusy(false);
+    }
+  }
+
+  async function triggerDeploy() {
+    if (!deployEnabled || deployInProgress) return;
+    const modeLabel = deployMode === 'vm'
+      ? `This will run git pull --ff-only origin ${deployBranch}, rebuild client/dist, and restart the VM server.`
+      : 'This will trigger the configured deploy webhook to pull the latest code and restart.';
+    if (!confirm(`Trigger deployment?\n\n${modeLabel}`)) return;
+    setDeployBusy(true); setDeployMsg(null);
+    try {
+      const r = await api.deploy('manual deploy from Backup & Restore');
+      if (!r.ok) {
+        setDeployMsg({ kind: 'error', text: r.error || `HTTP ${r.status}` });
+      } else {
+        setDeployMsg({
+          kind: r.accepted ? 'ok' : 'error',
+          text: r.accepted
+            ? (r.mode === 'vm'
+                ? 'VM deploy started ✓ (git pull → build → restart). Logs will update in server/deploy.log.'
+                : 'Deploy triggered ✓ (build will run on the host).')
+            : `Hook responded HTTP ${r.status}: ${r.body || ''}`,
+        });
+        if (r.mode === 'vm') {
+          setDeployInProgress(true);
+          window.setTimeout(() => { loadDeployStatus(); }, 4000);
+        }
+      }
+    } catch (e) {
+      setDeployMsg({ kind: 'error', text: (e as Error).message });
+    } finally {
+      setDeployBusy(false);
     }
   }
 
@@ -799,11 +884,25 @@ function BackupTabContent(_props: {
 
       {/* Schedule Controls */}
       <div className="ss5-card" style={{ marginBottom: 12 }}>
-        <div className="ss5-card-head">
+        <div className="ss5-card-head" style={{ flexWrap: 'wrap', gap: 8 }}>
           <h4>Automated Backup Schedule</h4>
-          <span className={`ss5-pill ${schedEnabled ? 'good' : 'warn'}`}>
-            {schedEnabled ? '● Active' : '❚❚ Paused'}
-          </span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+            <span className="ss5-pill good" style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 11 }}>
+              ● Server clock (IST) {serverClock}
+            </span>
+            <span
+              className={`ss5-pill ${schedEnabled ? 'neutral' : 'warn'}`}
+              style={{
+                fontFamily: 'IBM Plex Mono, monospace',
+                fontSize: 11,
+                background: schedEnabled ? '#e8f0fe' : undefined,
+                color: schedEnabled ? '#1a3b7c' : undefined,
+                border: schedEnabled ? '1px solid #c6d8fa' : undefined,
+              }}
+            >
+              Scheduled Job (IST) {schedTime}{schedEnabled ? '' : ' · Paused'}
+            </span>
+          </div>
         </div>
         <div style={{ padding: '10px 12px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
@@ -824,7 +923,7 @@ function BackupTabContent(_props: {
               }}
             />
             <button type="button" className="btn ss5-btn-sm" onClick={saveSchedule} disabled={schedBusy}>
-              {schedBusy ? 'Saving…' : 'Save Schedule'}
+              {schedBusy ? 'Saving…' : 'Set Schedule'}
             </button>
           </div>
           <button
@@ -833,8 +932,134 @@ function BackupTabContent(_props: {
             onClick={toggleSchedule}
             disabled={schedBusy}
           >
-            {schedEnabled ? 'Pause Schedule' : 'Enable Schedule'}
+            {schedEnabled ? 'Turn Off Scheduled Backup' : 'Enable Schedule'}
           </button>
+        </div>
+      </div>
+
+      {/* Quick Actions & Cloud Sync (aligned with HRMS Backups) */}
+      <div className="ss5-card" style={{ marginBottom: 12 }}>
+        <div className="ss5-card-head">
+          <h4>Manual Data Backup &amp; Cloud Sync</h4>
+        </div>
+        <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button
+              type="button"
+              className="btn ss5-btn-sm"
+              onClick={createBackupNow}
+              disabled={backupRunning}
+            >
+              {backupRunning ? 'Creating…' : 'Create Manual Data Backup'}
+            </button>
+            <button
+              type="button"
+              className="btn ghost ss5-btn-sm"
+              onClick={() => latest && handleDownload(latest.filename)}
+              disabled={!latest || busyFile === latest?.filename}
+              title={latest ? `Download ${latest.filename}` : 'No backup files available yet'}
+            >
+              {latest && busyFile === latest.filename ? 'Downloading…' : '↓ Download the latest backup to your computer'}
+            </button>
+            <button
+              type="button"
+              className="btn ghost ss5-btn-sm"
+              onClick={pullFromGdrive}
+              disabled={gdriveBusy}
+              style={{
+                background: '#eef4fc',
+                borderColor: '#c6d8fa',
+                color: '#1a3b7c',
+              }}
+            >
+              {gdriveBusy ? 'Pulling from GDrive…' : '☁ Pull latest backup from GDrive'}
+            </button>
+          </div>
+          <div style={{
+            fontSize: 11.5,
+            color: '#6b4e16',
+            background: '#fdf6e7',
+            border: '1px solid #f0dfb4',
+            borderRadius: 6,
+            padding: '6px 10px',
+          }}>
+            ℹ Backups are stored on the server and designated Google Drive folder.
+          </div>
+        </div>
+      </div>
+
+      {/* Manual CI/CD Deployment */}
+      <div className="ss5-card" style={{ marginBottom: 12 }}>
+        <div className="ss5-card-head" style={{ flexWrap: 'wrap', gap: 6 }}>
+          <h4>Manual CI/CD Deployment</h4>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {deployCommit && (
+              <span className="ss5-pill neutral" style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 11 }}>
+                {deployBranch} @ {deployCommit}
+              </span>
+            )}
+            <span className={`ss5-pill ${deployInProgress ? 'warn' : deployEnabled ? 'good' : 'neutral'}`}>
+              {deployInProgress
+                ? 'Deploying…'
+                : deployMode === 'vm'
+                  ? 'VM Direct'
+                  : deployMode === 'webhook'
+                    ? 'Hook Active'
+                    : 'Local / Disabled'}
+            </span>
+          </div>
+        </div>
+        <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <div style={{ fontSize: 12, color: 'var(--slate-soft)' }}>
+              {deployNote || 'Trigger the deployment pipeline manually (pull latest code from GitHub and restart).'}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn ghost ss5-btn-sm"
+                onClick={loadDeployStatus}
+                disabled={deployBusy}
+              >
+                ↻ Status
+              </button>
+              <button
+                type="button"
+                className="btn ss5-btn-sm"
+                onClick={triggerDeploy}
+                disabled={deployBusy || deployInProgress || !deployEnabled}
+                style={{ background: deployEnabled && !deployInProgress ? undefined : '#9aa3b2' }}
+              >
+                {deployBusy || deployInProgress ? 'Deploying…' : '↻ Pull latest code and restart'}
+              </button>
+            </div>
+          </div>
+          {deployMsg && (
+            <div className={`form-msg show ${deployMsg.kind === 'error' ? 'error' : 'ok'}`} style={{ margin: 0 }}>
+              {deployMsg.text}
+            </div>
+          )}
+          {deployLastLog && (
+            <details style={{ marginTop: 2 }}>
+              <summary style={{ fontSize: 11.5, color: 'var(--ink-navy)', cursor: 'pointer', fontWeight: 600 }}>
+                Last Deploy Log (server/deploy.log)
+              </summary>
+              <pre style={{
+                marginTop: 6,
+                padding: '8px 10px',
+                background: '#0f172a',
+                color: '#e2e8f0',
+                borderRadius: 6,
+                fontSize: 11,
+                fontFamily: 'IBM Plex Mono, monospace',
+                maxHeight: 180,
+                overflow: 'auto',
+                whiteSpace: 'pre-wrap',
+              }}>
+                {deployLastLog}
+              </pre>
+            </details>
+          )}
         </div>
       </div>
 

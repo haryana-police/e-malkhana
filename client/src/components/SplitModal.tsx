@@ -137,7 +137,7 @@ export function SplitModal({ caseId, totalQuantity, existingSplits = [], onCance
       style={{ zIndex: 1200 }}
       onClick={e => { if (e.target === e.currentTarget && !busy) onCancel(); }}
     >
-      <div className="form-card" style={{ maxHeight: '88vh', overflowY: 'auto' }}>
+      <div className="form-card split-modal-card">
         <button type="button" className="tag-close" onClick={() => !busy && onCancel()} aria-label="Close">✕</button>
         <h3>Split Seized Item — {caseId}</h3>
         <div className="sub">

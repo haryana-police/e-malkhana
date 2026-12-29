@@ -25,6 +25,7 @@ export interface CaseRow {
   categoryDetail?: string;    // Misc sub-detail (other_desc), shown under the category label
   lastMovement?: string;      // YYYY-MM-DD of last movement-log entry (decorated server-side)
   section: string;            // "PART B" — letter reference, never display
+  splitStatuses?: { title: string; qty?: string; status: string; toLocation?: string; timestamp?: string }[];
   sectionName: string;        // "Weapons Almirah" — joined from sections table at read time
   sectionLetter?: string;     // "B" — convenience for the UI; same as section.replace('PART ', '')
   status: CaseStatus;

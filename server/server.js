@@ -493,8 +493,66 @@ function decorateCaseRow(c, db) {
 // rename). The letter reference ("PART A" or "PART AA") stays on c.section —
 // only the display name is recomputed. Falls back to whatever was stored
 // if the section is missing or deleted, so we never silently lose data.
+function attachSplitStatuses(c, db) {
+  if (!c || !db) return c;
+  const caseMoves = (db.movements || [])
+    .filter(m => m.caseId === c.id)
+    .sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''));
+  if (!caseMoves.length) {
+    c.splitStatuses = [];
+    return c;
+  }
+  const caseSplits = (db.splits || []).filter(s => s.caseId === c.id);
+  const splitMap = new Map(caseSplits.map(s => [Number(s.id), s]));
+  const active = [];
+  const seenSplits = new Set();
+
+  // 1) Collect latest movement for every split that has at least 1 movement
+  for (const sp of caseSplits) {
+    const sm = caseMoves.filter(m => Number(m.splitId) === Number(sp.id));
+    if (!sm.length) continue;
+    seenSplits.add(Number(sp.id));
+    const latest = sm[0];
+    const qtyMatch = String(sp.description || '').match(/Qty:\s*([^·]+)/i);
+    active.push({
+      title: sp.title || 'Split',
+      qty: qtyMatch ? qtyMatch[1].trim() : '',
+      status: latest.status || c.status || '',
+      toLocation: latest.toLocation || '',
+      timestamp: latest.timestamp || '',
+    });
+  }
+
+  // 2) Fallback: if user logged multiple movements to different statuses/locations
+  //    without tagging a splitId, show those distinct active destinations too.
+  if (active.length < 2) {
+    const byDest = new Map();
+    for (const m of caseMoves) {
+      if (m.splitId && seenSplits.has(Number(m.splitId))) continue;
+      if (!m.status) continue;
+      const key = `${String(m.status).toLowerCase()}|${String(m.toLocation || '').toLowerCase()}`;
+      if (!byDest.has(key)) {
+        const sp = m.splitId ? splitMap.get(Number(m.splitId)) : null;
+        const qtyMatch = sp ? String(sp.description || '').match(/Qty:\s*([^·]+)/i) : null;
+        byDest.set(key, {
+          title: sp ? sp.title : (m.toLocation || m.status),
+          qty: qtyMatch ? qtyMatch[1].trim() : '',
+          status: m.status,
+          toLocation: sp ? (m.toLocation || '') : (m.purpose || ''),
+          timestamp: m.timestamp || '',
+        });
+      }
+    }
+    for (const item of byDest.values()) active.push(item);
+  }
+
+  active.sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''));
+  c.splitStatuses = active;
+  return c;
+}
 function withFreshSectionName(c, db) {
   if (!c) return c;
+  attachSplitStatuses(c, db);
   const m = String(c.section || '').match(/PART ([A-Z]{1,2})/i);
   if (m) {
     const letter = m[1].toUpperCase();
@@ -4671,37 +4729,125 @@ app.post('/api/admin/round-decimals', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// GET /api/admin/deploy-status — does this server have a deploy hook?
+// --- Manual CI/CD Deployment (dual-mode: Webhook OR direct VM git pull + build + restart) ---
+const DEPLOY_REPO_ROOT = resolve(__dirname, '..');
+const DEPLOY_SCRIPT    = join(DEPLOY_REPO_ROOT, 'scripts', 'vm-deploy.sh');
+const DEPLOY_LOG_FILE  = process.env.DEPLOY_LOG_FILE || join(__dirname, 'deploy.log');
+const DEPLOY_BRANCH    = process.env.DEPLOY_BRANCH || 'main';
+let vmDeployInProgress = false;
+
+function getDeployMode() {
+  if (DEPLOY_HOOK_URL) return 'webhook';
+  const hasGit = existsSync(join(DEPLOY_REPO_ROOT, '.git'));
+  const explicit = String(process.env.VM_DEPLOY_ENABLED || '').toLowerCase();
+  if (explicit === 'false') return 'disabled';
+  if (!process.env.VERCEL && hasGit && existsSync(DEPLOY_SCRIPT) && (explicit === 'true' || process.platform === 'linux')) {
+    return 'vm';
+  }
+  return 'disabled';
+}
+
+function getGitMeta() {
+  try {
+    const c = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: DEPLOY_REPO_ROOT, encoding: 'utf8', timeout: 3000 });
+    const b = spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: DEPLOY_REPO_ROOT, encoding: 'utf8', timeout: 3000 });
+    return {
+      commit: c.status === 0 ? c.stdout.trim() : '',
+      branch: b.status === 0 ? b.stdout.trim() : DEPLOY_BRANCH,
+    };
+  } catch {
+    return { commit: '', branch: DEPLOY_BRANCH };
+  }
+}
+
+function readDeployLogTail(maxChars = 1500) {
+  try {
+    if (!existsSync(DEPLOY_LOG_FILE)) return '';
+    const txt = readFileSync(DEPLOY_LOG_FILE, 'utf8');
+    return txt.length > maxChars ? txt.slice(-maxChars) : txt;
+  } catch {
+    return '';
+  }
+}
+
+// GET /api/admin/deploy-status — report webhook or VM deploy capability + last log.
 app.get('/api/admin/deploy-status', (_req, res) => {
-  res.json({ ok: true, enabled: !!DEPLOY_HOOK_URL, note: DEPLOY_HOOK_URL ? 'Manual deploy hook configured.' : 'Set DEPLOY_HOOK_URL to enable manual deploys.' });
+  const mode = getDeployMode();
+  const git = getGitMeta();
+  const note = mode === 'webhook'
+    ? 'Manual deploy webhook configured.'
+    : mode === 'vm'
+      ? `VM direct deploy ready (git pull --ff-only origin ${DEPLOY_BRANCH} → build client → restart).`
+      : 'Disabled locally. Works automatically on a Linux VM (or set DEPLOY_HOOK_URL / VM_DEPLOY_ENABLED=true).';
+  res.json({
+    ok: true,
+    enabled: mode !== 'disabled',
+    mode,
+    branch: git.branch,
+    commit: git.commit,
+    inProgress: vmDeployInProgress,
+    lastLog: readDeployLogTail(),
+    note,
+  });
 });
 
-// POST /api/admin/deploy — trigger a manual CI/CD deploy via webhook.
-// On Vercel this re-pulls from GitHub + re-deploys (no in-process git).
-// Refuses cleanly if DEPLOY_HOOK_URL is not configured.
+// POST /api/admin/deploy — trigger manual CI/CD deploy (webhook or VM script).
 app.post('/api/admin/deploy', async (req, res, next) => {
   try {
-    if (!DEPLOY_HOOK_URL) {
+    const mode = getDeployMode();
+    if (mode === 'disabled') {
       return res.status(503).json({
         ok: false,
-        error: 'No DEPLOY_HOOK_URL configured. Set it to a GitHub webhook / Vercel deploy-hook URL to enable manual deploys.',
+        error: 'Manual deploy is disabled on this host. Set DEPLOY_HOOK_URL (webhook) or run on a Linux VM / set VM_DEPLOY_ENABLED=true.',
       });
     }
+
     const body = req.body || {};
+
+    if (mode === 'vm') {
+      if (vmDeployInProgress) {
+        return res.status(409).json({
+          ok: false,
+          error: 'A VM deployment is already running. Please wait and refresh status.',
+        });
+      }
+      vmDeployInProgress = true;
+      await auditMm(req, 'admin.deploy', DEPLOY_BRANCH, 'Triggered VM direct deploy (git pull + build + restart)');
+
+      const child = spawn('bash', [DEPLOY_SCRIPT], {
+        cwd: DEPLOY_REPO_ROOT,
+        detached: true,
+        stdio: 'ignore',
+        env: { ...process.env, DEPLOY_BRANCH, DEPLOY_LOG_FILE },
+      });
+      child.on('exit', () => { vmDeployInProgress = false; });
+      child.on('error', () => { vmDeployInProgress = false; });
+      child.unref();
+
+      return res.status(202).json({
+        ok: true,
+        mode: 'vm',
+        status: 202,
+        accepted: true,
+        body: `VM deploy started for branch "${DEPLOY_BRANCH}". Logs: server/deploy.log`,
+      });
+    }
+
     let r;
     try {
       r = await fetch(DEPLOY_HOOK_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'User-Agent': 'e-malkhana-admin' },
-        body: JSON.stringify({ ref: 'main', reason: body.reason || 'manual deploy from admin console', by: req.mm?.id || 'anonymous' }),
+        body: JSON.stringify({ ref: DEPLOY_BRANCH, reason: body.reason || 'manual deploy from admin console', by: req.mm?.id || 'anonymous' }),
       });
     } catch (e) {
       return res.status(502).json({ ok: false, error: 'Deploy hook unreachable: ' + (e && e.message ? e.message : String(e)) });
     }
     const text = await r.text().catch(() => '');
-    await auditMm(req, 'admin.deploy', 'main', `Triggered deploy hook (HTTP ${r.status})`);
+    await auditMm(req, 'admin.deploy', DEPLOY_BRANCH, `Triggered deploy hook (HTTP ${r.status})`);
     res.json({
       ok: r.ok,
+      mode: 'webhook',
       status: r.status,
       accepted: r.status < 400,
       body: text.slice(0, 400),

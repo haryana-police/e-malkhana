@@ -228,6 +228,9 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
   const [editSplitTitle, setEditSplitTitle] = useState('');
   const [editSplitDesc, setEditSplitDesc] = useState('');
   const [openMvBranch, setOpenMvBranch] = useState<'main' | number | null>(null);
+  const [showGallery, setShowGallery] = useState(false);
+  const [galleryIdx, setGalleryIdx] = useState<number | null>(null);
+  const [showQrModal, setShowQrModal] = useState(false);
   // ---- Step 1 (FIR / DD & Receipt) — Edit state ----
   const [edRecordType, setEdRecordType] = useState<'FIR' | 'DD'>('FIR');
   const [edFirNo, setEdFirNo] = useState('');              // FIR/DD No. (editable for future entry)
@@ -999,8 +1002,44 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
   const recordType = recordTypeOf(c, fm);
   const isDD = recordType === 'DD';
 
-  // Photo URL: case_row.imageUrl preferred; falls back to case_property.photoUrl.
-  const photoUrl = c.imageUrl || cp?.photoUrl || undefined;
+  // Collect all evidence photos / attachments (supports single photoUrl + multi attachments if stored)
+  const evidenceMedia: { url: string; label: string; isPdf: boolean }[] = [];
+  const seenUrls = new Set<string>();
+  const pushMedia = (rawUrl?: string | null, label?: string) => {
+    const u = String(rawUrl || '').trim();
+    if (!u || seenUrls.has(u)) return;
+    seenUrls.add(u);
+    const isPdf = /\.pdf(\?|$)/i.test(u) || u.startsWith('data:application/pdf');
+    evidenceMedia.push({ url: u, label: label || (isPdf ? 'Document' : 'Evidence Photo'), isPdf });
+  };
+  pushMedia(c.imageUrl, 'Evidence Photo');
+  pushMedia(cp?.photoUrl, 'Evidence Photo');
+  const rawAtt = (c as any).attachments || (cp as any)?.attachments;
+  if (Array.isArray(rawAtt)) {
+    rawAtt.forEach((a: any, idx: number) => {
+      if (typeof a === 'string') pushMedia(a, `Attachment ${idx + 1}`);
+      else if (a && (a.url || a.dataUrl)) pushMedia(a.url || a.dataUrl, a.name || `Attachment ${idx + 1}`);
+    });
+  }
+  (cp?.fields || []).forEach((f) => {
+    if (/attachment|photo|evidence_file/i.test(f.key || '') && f.value) {
+      try {
+        const parsed = JSON.parse(f.value);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((x: any, idx: number) => {
+            if (typeof x === 'string') pushMedia(x, `File ${idx + 1}`);
+            else if (x?.url) pushMedia(x.url, x.name || `File ${idx + 1}`);
+          });
+        } else {
+          pushMedia(f.value, f.key);
+        }
+      } catch {
+        if (/^https?:\/\/|^\/|^data:/i.test(f.value.trim())) pushMedia(f.value, f.key);
+      }
+    }
+  });
+  const firstMedia = evidenceMedia[0] || null;
+  const extraMediaCount = Math.max(0, evidenceMedia.length - 1);
 
   return (
     <div className="case-detail">
@@ -1048,55 +1087,124 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
               </div>
               <div className="cpd-reg-head-right">
                 <span className={`case-a4-stamp ${STATUS_TONE[c.status] || ''}`}>{c.status}</span>
-                <div className="cpd-reg-qr">
-                  {qrUrl
-                    ? <img src={qrUrl} alt={`Encrypted QR for ${c.id}`} className="cpd-reg-qr-img" title={qrMask || 'Encrypted QR'} />
-                    : <div className="cpd-reg-qr-ph">No QR</div>}
+                <div className="cpd-media-qr-stack">
+                  <div className="cpd-media-qr-row">
+                    {firstMedia ? (
+                      <button
+                        type="button"
+                        className="cpd-hero-media"
+                        onClick={() => { setGalleryIdx(evidenceMedia.length === 1 ? 0 : null); setShowGallery(true); }}
+                        title={extraMediaCount > 0 ? `View all ${evidenceMedia.length} files` : 'View evidence photo'}
+                      >
+                        {firstMedia.isPdf ? (
+                          <span className="cpd-hero-pdf">📄<span>PDF</span></span>
+                        ) : (
+                          <img src={firstMedia.url} alt={`Seized ${c.itemType}`} />
+                        )}
+                        {extraMediaCount > 0 && (
+                          <span className="cpd-hero-media-more">+{extraMediaCount} more</span>
+                        )}
+                      </button>
+                    ) : (
+                      <div className="cpd-hero-media-empty" title="No photo uploaded">
+                        <span aria-hidden="true">📷</span>
+                        <span>No Photo</span>
+                      </div>
+                    )}
+                    {qrUrl ? (
+                      <button
+                        type="button"
+                        className="cpd-reg-qr"
+                        style={{ cursor: 'pointer', padding: 6 }}
+                        onClick={() => setShowQrModal(true)}
+                        title={qrMask ? `${qrMask} — click to enlarge` : 'Click to enlarge QR code'}
+                        aria-label="Enlarge QR code"
+                      >
+                        <img src={qrUrl} alt={`Encrypted QR for ${c.id}`} className="cpd-reg-qr-img" />
+                      </button>
+                    ) : (
+                      <div className="cpd-reg-qr">
+                        <div className="cpd-reg-qr-ph">No QR</div>
+                      </div>
+                    )}
+                  </div>
+                  {qrMask && (
+                    <span className="cpd-qr-enc-cap" title={qrMask}>🔒 Encrypted · scan with e-Malkhana</span>
+                  )}
                 </div>
               </div>
             </div>
 
-            {/* FIR / DD & Receipt Details — tight 4-column register grid */}
-            <div className="cpd-reg-section">
-              <div className="cpd-reg-sec-head">
-                <h3>{isDD ? 'DD' : 'FIR'} &amp; Receipt Details</h3>
-                {qrMask && <span className="cpd-reg-qr-hint">{qrMask}</span>}
-              </div>
-              <div className="cpd-reg-grid">
-                <div className="cpd-reg-cell"><span className="k">Record Type</span><span className="v">{isDD ? 'DD (Daily Diary)' : 'FIR'}</span></div>
-                <div className="cpd-reg-cell"><span className="k">FIR / DD No.</span><span className="v mono">{c.firNo && c.firNo !== 'FIR' && c.firNo !== 'DD' && !c.firNo.startsWith('MK-') ? c.firNo : '—'}</span></div>
-                <div className="cpd-reg-cell"><span className="k">{isDD ? 'DD Date' : 'FIR Date'}</span><span className="v mono">{fmtDate(c.firDate)}</span></div>
-                <div className="cpd-reg-cell"><span className="k">Section (U/S Legal Section)</span><span className="v mono">{detailUsText(c)}</span></div>
-                <div className="cpd-reg-cell"><span className="k">Received By (Malkhana Moharrir)</span><span className="v">{cp?.receivedBy || c.receivedBy || '—'}</span></div>
-                <div className="cpd-reg-cell"><span className="k">Seizing Officer</span><span className="v">{c.seizingOfficer || '—'}</span></div>
-                <div className="cpd-reg-cell"><span className="k">Seized Time</span><span className="v mono">{cp?.seizedTime || '—'}</span></div>
-                <div className="cpd-reg-cell">
-                  <span className="k">Location</span>
-                  <span className="v">
-                    {c.sectionName
-                      ? `${c.sectionName} (Part ${sectionLetter(c) || '—'})`
-                      : sectionLetter(c)
-                        ? `Part ${sectionLetter(c)}`
-                        : '—'}
-                  </span>
+            {/* MIDDLE ROW: FIR & Receipt Details | Seized Item Details (side-by-side, laser-aligned) */}
+            <div className="cpd-mid-split">
+              {/* LEFT: FIR & Receipt Details — strict 3-column grid */}
+              <div className="cpd-mid-col">
+                <div className="cpd-reg-sec-head">
+                  <h3>{isDD ? 'DD' : 'FIR'} &amp; Receipt Details</h3>
+                </div>
+                <div className="cpd-fir-grid">
+                  <div className="cpd-f-cell">
+                    <span className="k">Type</span>
+                    <span className="v">{isDD ? 'DD' : 'FIR'}</span>
+                  </div>
+                  <div className="cpd-f-cell">
+                    <span className="k">FIR / DD No.</span>
+                    <span className="v mono">{c.firNo && c.firNo !== 'FIR' && c.firNo !== 'DD' && !c.firNo.startsWith('MK-') ? c.firNo : '—'}</span>
+                  </div>
+                  <div className="cpd-f-cell">
+                    <span className="k">{isDD ? 'DD Date & Time' : 'FIR Date & Time'}</span>
+                    <span className="v">{fmtDate(c.firDate)}{cp?.seizedTime ? ` · ${cp.seizedTime}` : ' · —'}</span>
+                  </div>
+                </div>
+                <div className="cpd-fir-grid">
+                  <div className="cpd-f-cell">
+                    <span className="k">Location</span>
+                    <span className="v">
+                      {c.sectionName
+                        ? `${c.sectionName} (${sectionLetter(c) || '—'})`
+                        : sectionLetter(c)
+                          ? `Part ${sectionLetter(c)}`
+                          : '—'}
+                    </span>
+                  </div>
+                  <div className="cpd-f-cell">
+                    <span className="k">Received By (MM)</span>
+                    <span className="v">{cp?.receivedBy || c.receivedBy || '—'}</span>
+                  </div>
+                  <div className="cpd-f-cell">
+                    <span className="k">Seizing Officer</span>
+                    <span className="v">{c.seizingOfficer || '—'}</span>
+                  </div>
+                </div>
+                <div className="cpd-fir-grid">
+                  <div className="cpd-f-cell full">
+                    <span className="k">Section (U/S Legal Section)</span>
+                    <span className="v mono">{detailUsText(c)}</span>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Seized Item Details — tight register grid (no extra fields added) */}
-            <div className="cpd-reg-section">
-              <div className="cpd-reg-sec-head">
-                <h3>Seized Item Details</h3>
-              </div>
-              <div className="cpd-reg-grid">
-                <div className="cpd-reg-cell"><span className="k">Category of Item</span><span className="v">{c.itemType}</span></div>
-                <div className="cpd-reg-cell"><span className="k">Quantity</span><span className="v">{(() => {
-                  const QTY_KEYS = ['quantity_seized', 'net_weight', 'gross_weight', 'weight', 'quantity', 'qty', 'volume'];
-                  const fieldQty = (cp?.fields || [])
-                    .filter(f => QTY_KEYS.includes((f.key || '').toLowerCase()) && String(f.value || '').trim() !== '')
-                    .sort((a, b) => QTY_KEYS.indexOf(a.key.toLowerCase()) - QTY_KEYS.indexOf(b.key.toLowerCase()))[0]?.value;
-                  return fieldQty || cp?.quantity || c.quantity || c.itemSub || '—';
-                })()}</span></div>
+              {/* RIGHT: Seized Item Details — strict 2-column grid */}
+              <div className="cpd-mid-col">
+                <div className="cpd-reg-sec-head">
+                  <h3>Seized Item Details</h3>
+                </div>
+                <div className="cpd-item-grid">
+                  <div className="cpd-f-cell">
+                    <span className="k">Category of Item</span>
+                    <span className="v">{c.itemType}</span>
+                  </div>
+                  <div className="cpd-f-cell">
+                    <span className="k">Quantity</span>
+                    <span className="v">{(() => {
+                      const QTY_KEYS = ['quantity_seized', 'net_weight', 'gross_weight', 'weight', 'quantity', 'qty', 'volume'];
+                      const fieldQty = (cp?.fields || [])
+                        .filter(f => QTY_KEYS.includes((f.key || '').toLowerCase()) && String(f.value || '').trim() !== '')
+                        .sort((a, b) => QTY_KEYS.indexOf(a.key.toLowerCase()) - QTY_KEYS.indexOf(b.key.toLowerCase()))[0]?.value;
+                      return fieldQty || cp?.quantity || c.quantity || c.itemSub || '—';
+                    })()}</span>
+                  </div>
+                </div>
                 {(() => {
                   const cpFields = (cp?.fields || []).map(f => ({ key: f.key, value: f.value }));
                   const fMapD = new Map(cpFields.map(f => [f.key, f.value]));
@@ -1106,13 +1214,20 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                   if (cls === 'Unknown') return null;
                   const tone = cls === 'Small' ? 'small' : cls === 'Intermediate' ? 'inter' : 'comm';
                   return (
-                    <div className="cpd-reg-cell">
-                      <span className="k">NDPS Quantity Class</span>
-                      <span className={`ndps-class ndps-${tone} ndps-detail`}>{cls} Quantity</span>
+                    <div className="cpd-item-grid">
+                      <div className="cpd-f-cell full">
+                        <span className="k">NDPS Quantity Class</span>
+                        <span className={`ndps-class ndps-${tone} ndps-detail`}>{cls} Quantity</span>
+                      </div>
                     </div>
                   );
                 })()}
-                <div className="cpd-reg-cell cpd-reg-span2"><span className="k">Item Description</span><span className="v">{cp?.remarks || c.description || '—'}</span></div>
+                <div className="cpd-item-grid cpd-item-grow">
+                  <div className="cpd-f-cell full">
+                    <span className="k">Item Description</span>
+                    <span className="v">{cp?.remarks || c.description || '—'}</span>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1151,8 +1266,8 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
               );
             })()}
 
-            {/* MOVEMENT CHAIN — single tree: Main item on top, splits branch off it */}
-            <div className="case-a4-bottom">
+            {/* MOVEMENT CHAIN — full width (Photo moved beside QR in header) */}
+            <div className="case-a4-bottom cpd-mv-fullwidth">
               <div className="case-a4-card case-a4-movement">
                 <h3>
                   Movement Chain
@@ -1161,165 +1276,173 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                 {movements.length === 0
                   ? <div className="case-a4-empty">No movements recorded yet.</div>
                   : (
-                    <div className="mv-acc-list">
-                      {/* MAIN BRANCH (root) — compact accordion row */}
-                      {(() => {
-                        const mainMoves = movements.filter(m => !m.splitId);
-                        const isMainOpen = openMvBranch === 'main';
-                        return (
-                          <div className={`mv-acc-item${isMainOpen ? ' open' : ''}`}>
-                            <div
-                              className="mv-acc-head"
-                              role="button"
-                              tabIndex={0}
-                              aria-expanded={isMainOpen}
-                              onClick={() => setOpenMvBranch(isMainOpen ? null : 'main')}
-                              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenMvBranch(isMainOpen ? null : 'main'); } }}
-                            >
-                              <span className="mv-acc-left">
-                                <span className="mv-acc-dot mv-dot-root" aria-hidden="true" />
-                                <span className="mv-node-title">Main item</span>
-                                <span className={`mv-status-pill ${STATUS_TONE[c.status] || ''}`}>{c.status}</span>
-                                <span className="mv-acc-cnt">{mainMoves.length} {mainMoves.length === 1 ? 'move' : 'moves'}</span>
-                              </span>
-                              <span className="mv-acc-right">
-                                <span className="mv-acc-chev" aria-hidden="true">{isMainOpen ? '▴' : '▾'}</span>
-                              </span>
-                            </div>
-                            {isMainOpen && (
-                              <div className="mv-acc-body">
-                                <ol className="case-a4-timeline">
-                                  {mainMoves.map((m, idx) => renderMovementLi(m, idx))}
-                                  {mainMoves.length === 0 &&
-                                    <li className="mv-empty">No main-branch movements yet.</li>}
-                                </ol>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
-
-                      {/* SPLIT BRANCHES — only show in Movement Chain once at least 1 movement is recorded */}
-                      {splits.map((s) => {
-                        const sm = movements.filter(m => m.splitId === s.id);
-                        if (sm.length === 0) return null;
-                        const latestMove = sm.length > 0
-                          ? sm.slice().sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''))[0]
-                          : null;
-                        const splitStatus = latestMove?.status || '';
-                        const splitDays = latestMove?.timestamp
-                          ? Math.max(0, Math.floor((Date.now() - Date.parse(latestMove.timestamp)) / 86400000))
-                          : null;
-                        const isOverdue = Boolean(
-                          splitDays !== null && (
-                            (splitStatus === 'With FSL' && splitDays > 30) ||
-                            (splitStatus === 'Expert Opinion Pending' && splitDays > 15) ||
-                            (splitStatus === 'In Court' && splitDays > 30)
-                          )
-                        );
-                        const editing = editSplitId === s.id;
-                        const isOpen = openMvBranch === s.id || editing;
-                        return (
-                          <div className={`mv-acc-item${isOpen ? ' open' : ''}${isOverdue ? ' mv-overdue' : ''}`} key={s.id}>
-                            <div
-                              className="mv-acc-head"
-                              role="button"
-                              tabIndex={0}
-                              aria-expanded={isOpen}
-                              onClick={() => { if (!editing) setOpenMvBranch(isOpen ? null : s.id); }}
-                              onKeyDown={e => { if (!editing && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setOpenMvBranch(isOpen ? null : s.id); } }}
-                            >
-                              <span className="mv-acc-left">
-                                <span className={`mv-branch-dot split${isOverdue ? ' overdue' : ''}`} />
-                                {editing ? (
-                                  <input
-                                    className="mv-edit-title"
-                                    value={editSplitTitle}
-                                    onClick={e => e.stopPropagation()}
-                                    onChange={e => setEditSplitTitle(e.target.value)}
-                                    placeholder="Split title"
-                                    disabled={busy}
-                                  />
-                                ) : (
-                                  <>
-                                    <span className="mv-node-title">{s.title}</span>
-                                    {splitStatus && (
-                                      <span className={`mv-status-pill ${STATUS_TONE[splitStatus as CaseStatus] || ''}`}>
-                                        {splitStatus}
-                                      </span>
-                                    )}
-                                    {splitDays !== null && (
-                                      <span className={`mv-days-pill${isOverdue ? ' overdue' : ''}`}>
-                                        {splitDays}d{isOverdue ? ' · Overdue' : ''}
-                                      </span>
-                                    )}
-                                    <span className="mv-acc-cnt">{sm.length} {sm.length === 1 ? 'move' : 'moves'}</span>
-                                  </>
-                                )}
-                              </span>
-                              <span className="mv-acc-right" onClick={e => e.stopPropagation()}>
-                                {editing ? (
-                                  <>
-                                    <button type="button" className="btn ghost tiny" disabled={busy || !editSplitTitle.trim()}
-                                      onClick={() => saveEditSplit(s.id)}>Save</button>
-                                    <button type="button" className="btn ghost tiny" disabled={busy}
-                                      onClick={() => setEditSplitId(null)}>Cancel</button>
-                                  </>
-                                ) : (
-                                  <>
-                                    <button type="button" className="btn ghost tiny"
-                                      onClick={() => openLogForSplit(s.id)} disabled={busy}>＋ Log</button>
-                                    <button type="button" className="btn ghost tiny"
-                                      onClick={() => { setOpenMvBranch(s.id); startEditSplit(s); }} disabled={busy}>✎</button>
-                                    <button type="button" className="btn ghost tiny danger"
-                                      onClick={() => handleDeleteSplit(s.id)} disabled={busy}>🗑</button>
-                                    <span
-                                      className="mv-acc-chev"
-                                      onClick={() => setOpenMvBranch(isOpen ? null : s.id)}
-                                      aria-hidden="true"
-                                    >{isOpen ? '▴' : '▾'}</span>
-                                  </>
-                                )}
-                              </span>
-                            </div>
-                            {isOpen && (
-                              <div className="mv-acc-body">
-                                {editing && (
-                                  <textarea
-                                    className="mv-edit-desc"
-                                    value={editSplitDesc}
-                                    onChange={e => setEditSplitDesc(e.target.value)}
-                                    placeholder="Description"
-                                    rows={2}
-                                    disabled={busy}
-                                  />
-                                )}
-                                {!editing && s.description ? <div className="mv-node-desc">{s.description}</div> : null}
-                                <ol className="case-a4-timeline">
-                                  {sm.map((m, idx) => renderMovementLi(m, idx))}
-                                  {sm.length === 0 && <li className="mv-empty">No movements for this split yet.</li>}
-                                </ol>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
+                    <div className="cpd-mv-table-wrap">
+                      <table className="cpd-mv-table">
+                        <thead>
+                          <tr>
+                            <th>Branch</th>
+                            <th>Route (From → To)</th>
+                            <th>Purpose</th>
+                            <th>Officer &amp; Date</th>
+                            <th>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {movements
+                            .slice()
+                            .sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''))
+                            .map((m, idx) => {
+                              const sp = m.splitId ? splits.find(s => s.id === m.splitId) : null;
+                              const qtyMatch = sp ? String(sp.description || '').match(/Qty:\s*([^·]+)/i) : null;
+                              const branchLabel = sp
+                                ? `${sp.title}${qtyMatch ? ` · ${qtyMatch[1].trim()}` : ''}`
+                                : 'Main item';
+                              const st = m.status || c.status;
+                              return (
+                                <tr key={`${m.id ?? idx}`}>
+                                  <td>
+                                    <span className={`cpd-branch-tag${sp ? ' split' : ''}`}>{branchLabel}</span>
+                                  </td>
+                                  <td className="cpd-mv-route">
+                                    <span>{m.fromLocation || 'Main'}</span>
+                                    <span className="cpd-mv-arrow">→</span>
+                                    <span>{m.toLocation || '—'}</span>
+                                  </td>
+                                  <td className="cpd-mv-purpose">{m.purpose || '—'}</td>
+                                  <td className="cpd-mv-meta">{m.movedBy || '—'} · {fmtTime(m.timestamp)}</td>
+                                  <td>
+                                    <span className={`mv-status-pill ${STATUS_TONE[st as CaseStatus] || ''}`}>{st}</span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                        </tbody>
+                      </table>
                     </div>
                   )}
               </div>
+            </div>
 
-              <div className="case-a4-card case-a4-photo">
-                <h3>Photo of Seized Object</h3>
-                {photoUrl
-                  ? (
-                    <div className="case-a4-photo-body">
-                      <img className="case-a4-photo-lg" src={photoUrl} alt={`Seized ${c.itemType}`} />
-                      <span className="case-a4-photo-cap">{c.itemId} · captured at registration</span>
-                    </div>
-                  )
-                  : <div className="case-a4-empty case-a4-empty-photo">No photo was uploaded at registration.</div>}
+      {/* Enlarged QR Code In-Page Lightbox */}
+      {showQrModal && qrUrl && (
+        <div
+          className="overlay open cpd-lb-overlay"
+          role="dialog"
+          aria-modal="true"
+          tabIndex={-1}
+          autoFocus
+          onKeyDown={e => { if (e.key === 'Escape') setShowQrModal(false); }}
+          onClick={e => { if (e.target === e.currentTarget) setShowQrModal(false); }}
+        >
+          <div className="cpd-lb-shell" style={{ maxWidth: 420 }}>
+            <div className="cpd-lb-head">
+              <div className="cpd-lb-head-left">
+                <span className="cpd-lb-title">QR Tag · {c.itemId || c.id}</span>
+              </div>
+              <div className="cpd-lb-actions">
+                <a href={qrUrl} download={`QR-${c.itemId || c.id}.png`} className="cpd-lb-btn">⬇ Download</a>
+                <button type="button" className="cpd-lb-btn" onClick={() => setShowQrModal(false)}>✕ Close</button>
               </div>
             </div>
+            <div className="cpd-lb-stage" style={{ flexDirection: 'column', gap: 12, minHeight: 330 }}>
+              <div style={{ background: '#fff', padding: 14, borderRadius: 12, boxShadow: '0 8px 24px rgba(0,0,0,0.3)' }}>
+                <img src={qrUrl} alt={`Encrypted QR for ${c.id}`} style={{ width: 250, height: 250, display: 'block' }} />
+              </div>
+              <div style={{ color: '#f0c75e', fontSize: 12, fontWeight: 700, textAlign: 'center' }}>
+                🔒 Encrypted · scan with e-Malkhana
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Evidence Photo / Attachments — Step 1: Grid, Step 2: Only clicked file opens BIG (no new tab) */}
+      {showGallery && evidenceMedia.length > 0 && (() => {
+        const hasMany = evidenceMedia.length > 1;
+        if (galleryIdx == null) {
+          return (
+            <div
+              className="overlay open"
+              role="dialog"
+              aria-modal="true"
+              tabIndex={-1}
+              autoFocus
+              onKeyDown={e => { if (e.key === 'Escape') setShowGallery(false); }}
+              onClick={e => { if (e.target === e.currentTarget) setShowGallery(false); }}
+            >
+              <div className="form-card" style={{ maxWidth: 620 }}>
+                <button type="button" className="tag-close" onClick={() => setShowGallery(false)} aria-label="Close">✕</button>
+                <h3>Evidence Attachments ({evidenceMedia.length})</h3>
+                <div className="sub">{c.itemId} · Click any file to preview it full-size on this page</div>
+                <div className="cpd-gal-grid">
+                  {evidenceMedia.map((m, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      className="cpd-gal-item"
+                      style={{ cursor: 'pointer', padding: 0, textAlign: 'left', font: 'inherit' }}
+                      onClick={() => setGalleryIdx(i)}
+                      title={`Preview ${m.label}`}
+                    >
+                      {m.isPdf ? (
+                        <div className="cpd-gal-pdf">📄 PDF Document</div>
+                      ) : (
+                        <img src={m.url} alt={m.label} />
+                      )}
+                      <span className="cpd-gal-cap">{m.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          );
+        }
+        const safeIdx = Math.min(galleryIdx, evidenceMedia.length - 1);
+        const cur = evidenceMedia[safeIdx];
+        return (
+          <div
+            className="overlay open cpd-lb-overlay"
+            role="dialog"
+            aria-modal="true"
+            tabIndex={-1}
+            autoFocus
+            onKeyDown={e => {
+              if (e.key === 'Escape') {
+                if (hasMany) setGalleryIdx(null);
+                else setShowGallery(false);
+              }
+            }}
+            onClick={e => {
+              if (e.target === e.currentTarget) {
+                if (hasMany) setGalleryIdx(null);
+                else setShowGallery(false);
+              }
+            }}
+          >
+            <div className="cpd-lb-shell">
+              <div className="cpd-lb-head">
+                <div className="cpd-lb-head-left">
+                  {hasMany && (
+                    <button type="button" className="cpd-lb-btn" onClick={() => setGalleryIdx(null)}>← All files</button>
+                  )}
+                  <span className="cpd-lb-title">{cur.label}</span>
+                </div>
+                <div className="cpd-lb-actions">
+                  <a href={cur.url} download={cur.label} className="cpd-lb-btn">⬇ Download</a>
+                  <button type="button" className="cpd-lb-btn" onClick={() => setShowGallery(false)}>✕ Close</button>
+                </div>
+              </div>
+              <div className="cpd-lb-stage">
+                {cur.isPdf ? (
+                  <iframe src={cur.url} title={cur.label} className="cpd-lb-iframe" />
+                ) : (
+                  <img src={cur.url} alt={cur.label} className="cpd-lb-img" />
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Footer (printed-style) + back link, all inside the scaling sheet */}
       <div className="case-a4-footer">
@@ -1337,7 +1460,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
 
       {/* Log New Movement */}
       {showLog && createPortal(
-        <div className="overlay open" onClick={e => { if (e.target === e.currentTarget && !logBusy) setShowLog(false); }}>
+        <div className="overlay open overlay-fs" onClick={e => { if (e.target === e.currentTarget && !logBusy) setShowLog(false); }}>
           <div className="form-card">
             <button type="button" className="tag-close" onClick={() => setShowLog(false)} aria-label="Close">✕</button>
             <h3>
@@ -1377,25 +1500,27 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
               const activeQtyLabel = activeSplit ? splitQtyText(activeSplit.description) : mainQty;
               return (
                 <>
-                  <label className="full">
-                    Select Quantity
-                    <SearchableSelect
-                      value={logSplitId != null ? String(logSplitId) : ''}
-                      onChange={val => setLogSplitId(val ? Number(val) : null)}
-                      disabled={logBusy}
-                      placeholder="Select quantity / split…"
-                      options={[
-                        { value: '', label: `Total / Remaining${mainQty ? ` — ${mainQty}` : ''}` },
-                        ...splits.map(s => {
+                  <div className="cpd-log-qty-bar">
+                    <label className="cpd-log-qty-label">
+                      <span className="cpd-log-qty-k">Select Quantity / Split</span>
+                      <select
+                        className="cpd-log-qty-select"
+                        value={logSplitId != null ? String(logSplitId) : ''}
+                        onChange={e => setLogSplitId(e.target.value ? Number(e.target.value) : null)}
+                        disabled={logBusy}
+                      >
+                        <option value="">Total / Remaining{mainQty ? ` — ${mainQty}` : ''}</option>
+                        {splits.map(s => {
                           const sq = splitQtyText(s.description);
-                          return {
-                            value: String(s.id),
-                            label: `${s.title}${sq ? ` — ${sq}` : ''}`,
-                          };
-                        }),
-                      ]}
-                    />
-                  </label>
+                          return (
+                            <option key={s.id} value={String(s.id)}>
+                              {s.title}{sq ? ` — ${sq}` : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </label>
+                  </div>
 
                   <MovementForm
                     caseRow={c}
@@ -1460,7 +1585,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
         // the original server URL (read-only).
         const previewPhoto = edPhotoDataUrl === null ? edPhotoOriginalUrl : edPhotoDataUrl;
         return createPortal(
-        <div className="overlay open" onClick={e => { if (e.target === e.currentTarget && !editBusy) setShowEdit(false); }}>
+        <div className="overlay open overlay-fs" onClick={e => { if (e.target === e.currentTarget && !editBusy) setShowEdit(false); }}>
           <form className="form-card form-card-wide" onSubmit={submitEdit}>
             <button type="button" className="tag-close" onClick={() => setShowEdit(false)} aria-label="Close">✕</button>
             <h3>Edit Case Property — {c.id}</h3>
@@ -2069,7 +2194,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
 
       {/* Delete confirm */}
       {showDelete && createPortal(
-        <div className="overlay open" onClick={e => { if (e.target === e.currentTarget && !deleteBusy) setShowDelete(false); }}>
+        <div className="overlay open overlay-fs" onClick={e => { if (e.target === e.currentTarget && !deleteBusy) setShowDelete(false); }}>
           <div className="form-card">
             <button type="button" className="tag-close" onClick={() => setShowDelete(false)} aria-label="Close">✕</button>
             <h3>Delete Case Property</h3>

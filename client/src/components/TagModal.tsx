@@ -45,7 +45,7 @@ export function TagModal({ open, data, onClose }: Props) {
   }
 
   return (
-    <div className={`overlay${open ? ' open' : ''}`} id="tagOverlay" onClick={e => {
+    <div className={`overlay overlay-fs${open ? ' open' : ''}`} id="tagOverlay" onClick={e => {
       if (e.target === e.currentTarget) onClose();
     }}>
       <div className="tag-card">

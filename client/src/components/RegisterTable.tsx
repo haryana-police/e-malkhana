@@ -147,6 +147,87 @@ function getOtherMalkhanaStation(c: CaseRow): string {
   return '';
 }
 
+function StatusCell({ c }: { c: CaseRow }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  const showOther = c.status === 'In Malkhana' && isOtherMalkhanaRow(c);
+  const activeSplits = Array.isArray(c.splitStatuses) ? c.splitStatuses : [];
+  const hasMulti = activeSplits.length >= 2;
+
+  function openHover() {
+    if (!hasMulti || !wrapRef.current) return;
+    const rect = wrapRef.current.getBoundingClientRect();
+    const popWidth = 270;
+    const left = Math.max(10, Math.min(rect.right - popWidth, window.innerWidth - popWidth - 10));
+    const estHeight = 52 + activeSplits.length * 46;
+    const openUp = rect.bottom + estHeight + 12 > window.innerHeight && rect.top > estHeight;
+    setPos({
+      top: openUp ? Math.max(10, rect.top - estHeight - 6) : rect.bottom + 6,
+      left,
+    });
+    setOpen(true);
+  }
+
+  return (
+    <td className="col-status">
+      <div
+        ref={wrapRef}
+        className={`st-wrap${hasMulti ? ' has-multi' : ''}`}
+        onMouseEnter={openHover}
+        onMouseLeave={() => setOpen(false)}
+        onClick={e => { if (hasMulti) { e.stopPropagation(); if (open) setOpen(false); else openHover(); } }}
+      >
+        {showOther ? (
+          <span
+            className="stamp s-seized"
+            style={{ color: '#9a5b08', background: '#fff4df', borderColor: '#d9b06c' }}
+            title={getOtherMalkhanaStation(c) ? `Other Malkhana: ${getOtherMalkhanaStation(c)}` : 'Stored in another police station malkhana'}
+          >
+            Other Malkhana
+          </span>
+        ) : (
+          <span className={`stamp ${statusClass(c.status)}`} title={hasMulti ? undefined : c.status}>
+            {shortStatusLabel(c.status)}
+          </span>
+        )}
+        {hasMulti && (
+          <span className="st-more">+{activeSplits.length - 1} more</span>
+        )}
+      </div>
+      {open && hasMulti && pos && createPortal(
+        <div
+          className="st-popover"
+          style={{ top: pos.top, left: pos.left }}
+          onMouseEnter={() => setOpen(true)}
+          onMouseLeave={() => setOpen(false)}
+          onClick={e => e.stopPropagation()}
+        >
+          <div className="st-popover-head">
+            <span>{activeSplits.length} Active Splits</span>
+            <span>{c.itemId || c.id}</span>
+          </div>
+          {activeSplits.map((sp, i) => (
+            <div key={i} className="st-popover-row">
+              <div className="st-pop-left">
+                <div className="st-pop-title">{sp.title}</div>
+                <div className="st-pop-meta">
+                  {[sp.qty, sp.toLocation].filter(Boolean).join(' · ') || '—'}
+                </div>
+              </div>
+              <span className={`stamp ${statusClass(sp.status as CaseStatus)}`}>
+                {shortStatusLabel(sp.status as CaseStatus)}
+              </span>
+            </div>
+          ))}
+        </div>,
+        document.body
+      )}
+    </td>
+  );
+}
+
 function groupChipsByAct(chips: { code: string; title: string }[]): { act: string; nums: string[] }[] {
   const map = new Map<string, string[]>();
   for (const ch of chips) {
@@ -523,24 +604,7 @@ export function RegisterTable({
     },
     status: {
       key: 'status', label: 'Status', className: 'col-status',
-      render: (c) => {
-        const showOther = c.status === 'In Malkhana' && isOtherMalkhanaRow(c);
-        return (
-          <td className="col-status">
-            {showOther ? (
-              <span
-                className="stamp s-seized"
-                style={{ color: '#9a5b08', background: '#fff4df', borderColor: '#d9b06c' }}
-                title={getOtherMalkhanaStation(c) ? `Other Malkhana: ${getOtherMalkhanaStation(c)}` : 'Stored in another police station malkhana'}
-              >
-                Other Malkhana
-              </span>
-            ) : (
-              <span className={`stamp ${statusClass(c.status)}`} title={c.status}>{shortStatusLabel(c.status)}</span>
-            )}
-          </td>
-        );
-      },
+      render: (c) => <StatusCell c={c} />,
     },
     lastMovement: {
       key: 'lastMovement', label: 'Last Move', className: 'col-lastmove',

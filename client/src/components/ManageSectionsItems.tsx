@@ -10,6 +10,7 @@ function slugKey(s: string): string {
 interface Props {
   racks: RackItem[];
   onRacksChange: (next: RackItem[]) => void;
+  embedded?: boolean;
 }
 
 const byOrder = (a: RackItem, b: RackItem) =>
@@ -20,7 +21,7 @@ const byOrder = (a: RackItem, b: RackItem) =>
 const byItemOrder = (a: ItemType, b: ItemType) =>
   (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id;
 
-export function ManageSectionsItems({ racks, onRacksChange }: Props) {
+export function ManageSectionsItems({ racks, onRacksChange, embedded = false }: Props) {
   const [sections, setSections] = useState<RackItem[]>(() => (racks || []).slice().sort(byOrder));
   const [selectedLetter, setSelectedLetter] = useState<string>(() => racks?.[0]?.letter || 'A');
   const [items, setItems] = useState<ItemType[]>([]);
@@ -264,14 +265,16 @@ export function ManageSectionsItems({ racks, onRacksChange }: Props) {
   }
 
   return (
-    <div className="view active msi-page">
-      <div className="msi-head">
-        <div>
-          <Link to="/locations" className="msi-back">← Back to Malkhana Locations</Link>
-          <h1 className="msi-title">Manage Sections &amp; Items</h1>
-          <div className="msi-sub">Select a section on the left to manage its item types on the right.</div>
+    <div className="view active msi-page" style={embedded ? { paddingTop: 0 } : undefined}>
+      {!embedded && (
+        <div className="msi-head">
+          <div>
+            <Link to="/locations" className="msi-back">← Back to Malkhana Locations</Link>
+            <h1 className="msi-title">Manage Sections &amp; Items</h1>
+            <div className="msi-sub">Select a section on the left to manage its item types on the right.</div>
+          </div>
         </div>
-      </div>
+      )}
 
       {msg && <div className={`form-msg show ${msg.kind}`} style={{ marginBottom: 12 }}>{msg.text}</div>}
 
