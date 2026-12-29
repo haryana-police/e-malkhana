@@ -288,20 +288,23 @@ export function ManageSectionsItems({ racks, onRacksChange, embedded = false }: 
       {!embedded && (
         <div className="msi-head">
           <div>
-            <Link to="/locations" className="msi-back">← Back to Malkhana Locations</Link>
-            <h1 className="msi-title">Manage Sections &amp; Items</h1>
-            <div className="msi-sub">Select a section on the left to manage its item types on the right.</div>
+            <Link to="/locations" className="msi-back">← Back to Malkhana Sections</Link>
+            <h1 className="msi-title">Manage Sections</h1>
+            <div className="msi-sub">Add, rename, reorder, or toggle visibility of storage racks, almirahs &amp; yards for this station.</div>
           </div>
         </div>
       )}
 
       {msg && <div className={`form-msg show ${msg.kind}`} style={{ marginBottom: 12 }}>{msg.text}</div>}
 
-      <div className="msi-card">
-        {/* LEFT: Sections */}
-        <section className="msi-col msi-col-left">
+      <div className="msi-card msi-single">
+        {/* Single-column: Storage Sections (Locations) only */}
+        <section className="msi-col msi-col-left msi-col-full">
           <div className="msi-col-head">
-            <span className="msi-col-label">1. Malkhana Sections ({sections.length})</span>
+            <span className="msi-col-label">Malkhana Sections / Locations ({sections.length})</span>
+          </div>
+          <div className="msi-hint">
+            Manage physical storage racks, almirahs &amp; yards here (fixed global <b>Part X</b> + Green/Red per-station toggle). Custom fields &amp; item types are managed in <b>Manage Categories</b>.
           </div>
 
           <div className="msi-list">
@@ -338,6 +341,7 @@ export function ManageSectionsItems({ racks, onRacksChange, embedded = false }: 
                       ) : (
                         <div className="msi-sec-title-row">
                           <div className="msi-sec-name">Part {s.letter} · {s.name}</div>
+                          <span className="msi-sec-count">{s.count || 0} {(s.count || 0) === 1 ? 'item' : 'items'}</span>
                         </div>
                       )}
                     </div>
@@ -387,170 +391,10 @@ export function ManageSectionsItems({ racks, onRacksChange, embedded = false }: 
               value={newSecName}
               onChange={e => setNewSecName(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') handleAddSection(); }}
-              placeholder="New section name…"
+              placeholder="New section / location name…"
               disabled={busy}
             />
-            <button type="button" className="btn small" onClick={handleAddSection} disabled={busy || !newSecName.trim()}>+ Add</button>
-          </div>
-        </section>
-
-        {/* RIGHT: Single Airy Sheet (Item Types pills + Registration Form Fields table) */}
-        <section className="msi-col msi-col-right msi-sheet">
-          <div className="msi-sheet-head">
-            <div>
-              <div className="msi-col-title">
-                {currentSec ? currentSec.name : 'Select a section'}
-              </div>
-              {currentSec && (
-                <div className="msi-sheet-meta">
-                  Part {currentSec.letter}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* SECTION 1: ITEM TYPES (Highlighted Banner + Compact Pills + Inline Add) */}
-          <div className="msi-block">
-            <div className="msi-sec-banner">
-              <span className="msi-sec-banner-title">Item Types</span>
-              <span className="msi-sec-banner-cnt">{items.length} {items.length === 1 ? 'item' : 'items'}</span>
-            </div>
-            {loadingItems ? (
-              <div className="msi-empty" style={{ padding: '12px 0' }}>Loading item types…</div>
-            ) : (
-              <div className="msi-chips">
-                {items.map(it => {
-                  const deletable = (it.caseCount || 0) === 0;
-                  return (
-                    <span key={it.id} className="msi-chip" title={`${it.caseCount || 0} case(s)`}>
-                      <span>{it.name}</span>
-                      <button
-                        type="button"
-                        disabled={busy || !deletable}
-                        title={deletable ? `Remove "${it.name}"` : `Used by ${it.caseCount} case(s)`}
-                        onClick={() => handleDeleteItem(it)}
-                      >×</button>
-                    </span>
-                  );
-                })}
-                {currentSec && (addingChip ? (
-                  <input
-                    className="msi-chip-input"
-                    value={newItemName}
-                    onChange={e => setNewItemName(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter' && newItemName.trim()) handleAddItem();
-                      if (e.key === 'Escape') { setAddingChip(false); setNewItemName(''); }
-                    }}
-                    onBlur={() => { if (!newItemName.trim()) setAddingChip(false); }}
-                    placeholder="Type name + Enter"
-                    autoFocus
-                    disabled={busy}
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    className="msi-chip-add"
-                    disabled={busy}
-                    onClick={() => { setAddingChip(true); setNewItemName(''); }}
-                  >+ Add type</button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* SECTION 2: REGISTRATION FORM FIELDS (Highlighted Banner + Clean Table) */}
-          <div className="msi-block">
-            <div className="msi-sec-banner">
-              <span className="msi-sec-banner-title">Malkhana Section Fields</span>
-              <span className="msi-sec-banner-cnt">{currentFields.length} {currentFields.length === 1 ? 'field' : 'fields'}</span>
-            </div>
-
-            {loadingCats ? (
-              <div className="msi-empty" style={{ padding: '12px 0' }}>Loading form fields…</div>
-            ) : currentFields.length === 0 ? (
-              <div className="msi-empty" style={{ padding: '10px 0' }}>No custom registration fields yet for this section.</div>
-            ) : (
-              <div className="msi-fld-scroll">
-                <table className="msi-fld-tbl">
-                  <thead>
-                    <tr>
-                      <th>Field Label</th>
-                      <th style={{ width: 110 }}>Input Type</th>
-                      <th style={{ width: 105 }}>Required</th>
-                      <th style={{ width: 76, textAlign: 'right' }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {currentFields.map(f => (
-                      <tr key={f.key}>
-                        <td>
-                          <b>{f.label}</b>
-                          {f.unit && <span className="msi-fld-unit"> ({f.unit})</span>}
-                        </td>
-                        <td><span className="msi-type-badge">{f.type}</span></td>
-                        <td>
-                          <button
-                            type="button"
-                            className={`msi-req-btn${f.required ? ' on' : ''}`}
-                            disabled={busy}
-                            onClick={() => handleToggleFieldReq(f.key)}
-                          >
-                            {f.required ? 'Required' : 'Optional'}
-                          </button>
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <button
-                            type="button"
-                            className="msi-rm-link"
-                            disabled={busy}
-                            onClick={() => handleDeleteField(f)}
-                          >Remove</button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {currentSec && (
-              <div className="msi-add-field-row">
-                <input
-                  value={newFieldLabel}
-                  onChange={e => setNewFieldLabel(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter') handleAddField(); }}
-                  placeholder="+ Add field (e.g. Seal Number)"
-                  disabled={busy}
-                />
-                <select
-                  value={newFieldType}
-                  onChange={e => setNewFieldType(e.target.value as 'text' | 'number' | 'select' | 'date' | 'time')}
-                  disabled={busy}
-                >
-                  <option value="text">Text</option>
-                  <option value="number">Number</option>
-                  <option value="select">Dropdown</option>
-                  <option value="date">Date</option>
-                  <option value="time">Time</option>
-                </select>
-                <label className="msi-chk">
-                  <input
-                    type="checkbox"
-                    checked={newFieldReq}
-                    onChange={e => setNewFieldReq(e.target.checked)}
-                    disabled={busy}
-                  />
-                  Required
-                </label>
-                <button
-                  type="button"
-                  className="btn small"
-                  onClick={handleAddField}
-                  disabled={busy || !newFieldLabel.trim()}
-                >Add Field</button>
-              </div>
-            )}
+            <button type="button" className="btn small" onClick={handleAddSection} disabled={busy || !newSecName.trim()}>+ Add Section</button>
           </div>
         </section>
       </div>

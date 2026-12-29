@@ -1195,7 +1195,9 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                             onChange={val => {
                               patchItem(it.localId, { categoryId: val, subType: '', catValues: {} });
                             }}
-                            options={(categories || []).map(c => ({ value: c.id, label: c.label }))}
+                            options={(categories || [])
+                              .filter(c => c.active !== false)
+                              .map(c => ({ value: c.id, label: c.label }))}
                             placeholder="— select category —"
                           />
                         </label>

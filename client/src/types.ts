@@ -429,6 +429,7 @@ export interface CategoryFieldDef {
 
 export interface CategoryOfItem {
   id: string;             // stable id, e.g. "narcotics"
+  code?: string;          // unique fixed letter code (A, B, C, ..., I, J...)
   label: string;         // display label, e.g. "Narcotics / NDPS Article"
   sectionLetter: string; // suggested Malkhana Part (A–E)
   subTypeLabel?: string; // label for the sub-type dropdown, e.g. "Narcotic Type"
@@ -437,5 +438,6 @@ export interface CategoryOfItem {
   fields: CategoryFieldDef[];
   sortOrder?: number;
   active: boolean;
+  count?: number;         // number of cases using this category (delete guard)
 }
 

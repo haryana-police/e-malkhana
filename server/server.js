@@ -2945,12 +2945,33 @@ app.delete('/api/item-type-fields/:id', async (req, res, next) => {
 });
 
 // ---- Item Category of Item master (DB-backed, admin-editable) -----------
-// GET /api/item-categories -> full ordered list (active first then inactive).
+// Helper: count how many cases reference a category label (exact or "Label — SubType").
+function countCasesForCategory(label, casesList) {
+  const lbl = String(label || '').trim().toLowerCase();
+  if (!lbl || !Array.isArray(casesList)) return 0;
+  let cnt = 0;
+  for (const c of casesList) {
+    const it = String(c.itemType || c.item_type || '').trim().toLowerCase();
+    if (!it) continue;
+    if (it === lbl || it.startsWith(`${lbl} —`) || it.startsWith(`${lbl} -`)) cnt++;
+  }
+  return cnt;
+}
+
+// GET /api/item-categories -> full ordered list (active first then inactive) with case counts.
 app.get('/api/item-categories', async (_req, res, next) => {
   try {
     const list = await getItemCategories();
-    // active first, then inactive, each by sortOrder
-    list.sort((a, b) => (a.active === b.active ? a.sortOrder - b.sortOrder : a.active ? -1 : 1));
+    const casesList = getDb()?.cases || [];
+    for (const c of list) {
+      c.count = countCasesForCategory(c.label, casesList);
+    }
+    // active first, then inactive, each by sortOrder then code
+    list.sort((a, b) => (
+      a.active === b.active
+        ? ((a.sortOrder ?? 0) - (b.sortOrder ?? 0) || String(a.code || '').localeCompare(String(b.code || '')))
+        : (a.active ? -1 : 1)
+    ));
     res.json(list);
   } catch (e) { next(e); }
 });
@@ -2965,14 +2986,17 @@ app.post('/api/item-categories', async (req, res, next) => {
     if (!body.label || !String(body.label).trim()) { const e = new Error('label is required'); e.status = 400; throw e; }
     const cat = await upsertItemCategory({
       id,
+      code: body.code,
       label: String(body.label).trim(),
       sectionLetter: body.sectionLetter,
       subTypeLabel: body.subTypeLabel,
       subTypeControl: body.subTypeControl,
       subTypes: Array.isArray(body.subTypes) ? body.subTypes : [],
       fields: Array.isArray(body.fields) ? body.fields : [],
+      sortOrder: body.sortOrder,
+      active: body.active != null ? !!body.active : true,
     });
-    await auditMm(req, 'category.upsert', id, `Saved category "${cat.label}"`);
+    await auditMm(req, 'category.upsert', id, `Saved category "${cat.label}" (Part ${cat.code || cat.sectionLetter})`);
     res.status(201).json(cat);
   } catch (e) { next(e); }
 });
@@ -2988,6 +3012,7 @@ app.patch('/api/item-categories/:id', async (req, res, next) => {
     const b = req.body || {};
     const merged = {
       id,
+      code: existing.code,
       label: b.label != null ? String(b.label).trim() : existing.label,
       sectionLetter: b.sectionLetter != null ? b.sectionLetter : existing.sectionLetter,
       subTypeLabel: b.subTypeLabel !== undefined ? b.subTypeLabel : existing.subTypeLabel,
@@ -3003,13 +3028,27 @@ app.patch('/api/item-categories/:id', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// DELETE /api/item-categories/:id
+// DELETE /api/item-categories/:id — blocked if any case uses this category.
 app.delete('/api/item-categories/:id', async (req, res, next) => {
   try {
     const id = String(req.params.id || '').trim();
     if (!id) { const e = new Error('id is required'); e.status = 400; throw e; }
     const existing = await getItemCategory(id);
     if (!existing) { const e = new Error(`unknown category: ${id}`); e.status = 404; throw e; }
+    const cntRes = await pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM cases
+        WHERE LOWER(TRIM(item_type)) = LOWER($1)
+           OR LOWER(item_type) LIKE LOWER($2)
+           OR LOWER(item_type) LIKE LOWER($3)`,
+      [existing.label.trim(), `${existing.label.trim()} —%`, `${existing.label.trim()} -%`]
+    );
+    const cnt = cntRes.rows[0]?.cnt || 0;
+    if (cnt > 0) {
+      const e = new Error(`Cannot delete "${existing.label}" — ${cnt} case(s) use this category. Disable it instead.`);
+      e.status = 409;
+      e.payload = { count: cnt, id };
+      throw e;
+    }
     await deleteItemCategory(id);
     await auditMm(req, 'category.delete', id, `Deleted category "${existing.label}"`);
     res.json({ id, deleted: true });

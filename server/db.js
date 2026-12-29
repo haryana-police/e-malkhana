@@ -1075,11 +1075,23 @@ const ITEM_CATEGORIES_SEED = [
 
 export async function seedItemCategoriesIfEmpty() {
   await initSchema();
-  const { rows: cur } = await pool.query('SELECT count(*)::int AS n FROM item_categories');
-  if (cur[0] && cur[0].n > 0) return;    // already populated
+  const flagKey = 'item_categories_backfill_v2';
+  const { rows: flagRows } = await pool.query(
+    `SELECT value FROM kv WHERE key = $1`,
+    [flagKey]
+  );
+  if (flagRows.length > 0) return; // one-time backfill already ran; respect subsequent user deletions
+
+  const { rows: secRows } = await pool.query('SELECT letter FROM sections');
+  const haveSections = new Set(secRows.map(r => String(r.letter || '').toUpperCase()));
   let i = 0;
+  let inserted = 0;
   for (const c of ITEM_CATEGORIES_SEED) {
-    await pool.query(
+    if (!haveSections.has(String(c.section || '').toUpperCase())) {
+      i++;
+      continue;
+    }
+    const res = await pool.query(
       `INSERT INTO item_categories
          (id, label, section_letter, sub_type_label, sub_type_control, sub_types, fields, sort_order, active)
        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, TRUE)
@@ -1087,21 +1099,62 @@ export async function seedItemCategoriesIfEmpty() {
       [c.id, c.label, c.section, c.subTypeLabel ?? null, c.subTypeControl || 'select',
        JSON.stringify(c.subTypes || []), JSON.stringify(c.fields || []), i * 10]
     );
+    if (res.rowCount > 0) inserted++;
     i++;
   }
-  const { rows: after } = await pool.query('SELECT count(*)::int AS n FROM item_categories');
-  if (after[0] && after[0].n > 0) {
-    console.log(`[db] seeded item_categories with ${after[0].n} rows`);
+  await pool.query(
+    `INSERT INTO kv (key, value) VALUES ($1, $2::jsonb)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [flagKey, JSON.stringify({ done: true, inserted, at: new Date().toISOString() })]
+  );
+  if (inserted > 0) {
+    console.log(`[db] backfilled ${inserted} missing default item_categories row(s)`);
   }
 }
 
-export async function getItemCategories() {
+export async function ensureCategoryCodes() {
+  await pool.query(`ALTER TABLE item_categories ADD COLUMN IF NOT EXISTS code TEXT`);
   const { rows } = await pool.query(
-    `SELECT id, label, section_letter, sub_type_label, sub_type_control, sub_types, fields, sort_order, active
+    `SELECT id, code FROM item_categories ORDER BY sort_order, id`
+  );
+  const used = new Set(
+    rows.map(r => String(r.code || '').toUpperCase().trim()).filter(Boolean)
+  );
+  for (const r of rows) {
+    if (r.code && String(r.code).trim()) continue;
+    const next = nextCategoryCode(used);
+    used.add(next);
+    await pool.query(`UPDATE item_categories SET code = $1 WHERE id = $2`, [next, r.id]);
+  }
+}
+
+export function nextCategoryCode(usedSet) {
+  const toLetters = (idx) => {
+    let n = idx + 1;
+    let out = '';
+    while (n > 0) {
+      const rem = (n - 1) % 26;
+      out = String.fromCharCode(65 + rem) + out;
+      n = Math.floor((n - 1) / 26);
+    }
+    return out;
+  };
+  for (let i = 0; i < 702; i++) {
+    const code = toLetters(i);
+    if (!usedSet.has(code)) return code;
+  }
+  return 'ZZ';
+}
+
+export async function getItemCategories() {
+  await ensureCategoryCodes();
+  const { rows } = await pool.query(
+    `SELECT id, code, label, section_letter, sub_type_label, sub_type_control, sub_types, fields, sort_order, active
      FROM item_categories ORDER BY sort_order, id`
   );
   return rows.map(r => ({
     id: r.id,
+    code: r.code ? String(r.code).toUpperCase().trim() : undefined,
     label: r.label,
     sectionLetter: r.section_letter,
     subTypeLabel: r.sub_type_label || undefined,
@@ -1114,15 +1167,18 @@ export async function getItemCategories() {
 }
 
 export async function getItemCategory(id) {
+  await ensureCategoryCodes();
   const { rows } = await pool.query(
-    `SELECT id, label, section_letter, sub_type_label, sub_type_control, sub_types, fields, sort_order, active
+    `SELECT id, code, label, section_letter, sub_type_label, sub_type_control, sub_types, fields, sort_order, active
      FROM item_categories WHERE id = $1`,
     [id]
   );
   if (!rows[0]) return undefined;
   const r = rows[0];
   return {
-    id: r.id, label: r.label, sectionLetter: r.section_letter,
+    id: r.id,
+    code: r.code ? String(r.code).toUpperCase().trim() : undefined,
+    label: r.label, sectionLetter: r.section_letter,
     subTypeLabel: r.sub_type_label || undefined,
     subTypeControl: r.sub_type_control === 'radio' ? 'radio' : 'select',
     subTypes: Array.isArray(r.sub_types) ? r.sub_types : JSON.parse(r.sub_types),
@@ -1134,26 +1190,42 @@ export async function getItemCategory(id) {
 // Upsert a category from the admin editor.  `id` is the stable key; we
 // accept a client-supplied id for new categories so it stays a clean slug.
 export async function upsertItemCategory(cat) {
+  await ensureCategoryCodes();
   const id = String(cat.id || '').trim();
   const label = String(cat.label || '').trim();
   if (!id || !label) throw new Error('id and label are required');
   if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('id must be letters/numbers/-/_ only');
   const section = String(cat.sectionLetter || 'A').toUpperCase().trim();
   if (!/^[A-Z]{1,2}$/.test(section)) throw new Error(`unknown section: ${section}`);
+
+  let code = cat.code ? String(cat.code).toUpperCase().trim() : '';
+  if (!code) {
+    const { rows: existingRows } = await pool.query(`SELECT id, code FROM item_categories`);
+    const existing = existingRows.find(r => r.id === id);
+    if (existing && existing.code) {
+      code = String(existing.code).toUpperCase().trim();
+    } else {
+      const used = new Set(existingRows.map(r => String(r.code || '').toUpperCase().trim()).filter(Boolean));
+      code = nextCategoryCode(used);
+    }
+  }
+
   await pool.query(
     `INSERT INTO item_categories
-       (id, label, section_letter, sub_type_label, sub_type_control, sub_types, fields, sort_order, active)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)
+       (id, code, label, section_letter, sub_type_label, sub_type_control, sub_types, fields, sort_order, active)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10)
      ON CONFLICT (id) DO UPDATE SET
+       code = COALESCE(NULLIF(item_categories.code, ''), EXCLUDED.code),
        label = EXCLUDED.label,
        section_letter = EXCLUDED.section_letter,
        sub_type_label = EXCLUDED.sub_type_label,
        sub_type_control = EXCLUDED.sub_type_control,
        sub_types = EXCLUDED.sub_types,
        fields = EXCLUDED.fields,
+       sort_order = EXCLUDED.sort_order,
        active = EXCLUDED.active`,
     [
-      id, label, section,
+      id, code, label, section,
       cat.subTypeLabel ? String(cat.subTypeLabel).trim() || null : null,
       cat.subTypeControl === 'radio' ? 'radio' : 'select',
       JSON.stringify(Array.isArray(cat.subTypes) ? cat.subTypes : []),
@@ -1630,6 +1702,7 @@ export async function ensureReady() {
   await seedItemTypesIfEmpty();
   await seedItemTypeFieldsIfEmpty();
   await seedItemCategoriesIfEmpty();
+  await ensureCategoryCodes();
   await seedInspectionsIfEmpty();
   await seedMovementTypesIfEmpty();
 }

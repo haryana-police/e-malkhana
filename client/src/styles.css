@@ -10316,9 +10316,10 @@ label.other-station-box{
   border-color: var(--ink-navy);
 }
 .msi-sec-row.active{
-  background: #0f213a;
-  border-color: #0f213a;
-  color: #ffffff;
+  background: #fdf3d7;
+  border-color: #c89a2a;
+  border-left: 4px solid #b88714;
+  color: #0e2841;
 }
 .msi-sec-main{
   min-width: 0;
@@ -10337,7 +10338,7 @@ label.other-station-box{
   margin-top: 1px;
 }
 .msi-sec-row.active .msi-sec-meta{
-  color: #ffd275;
+  color: #7c5c0c;
 }
 .msi-item-row{
   display: flex;
@@ -11394,7 +11395,7 @@ label.other-station-box{
 /* ============ SYSTEM SETTINGS — FLAT 5 FULL-WIDTH TABS + DIVIDER ============ */
 .ss-flat-tabs{
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
   padding-bottom: 16px;
   border-bottom: 2px solid #d5c5a1;
@@ -11425,12 +11426,12 @@ label.other-station-box{
   transform: translateY(-1px);
 }
 .ss-ftab.active{
-  background: var(--ink-navy);
-  color: #fff;
-  border-color: var(--ink-navy);
-  border-bottom: 4px solid #c89a2a;
-  box-shadow: 0 8px 18px rgba(14,40,65,0.22);
-  transform: translateY(-2px);
+  background: #fdf3d7;
+  color: #0e2841;
+  border-color: #c89a2a;
+  border-bottom: 3px solid #b88714;
+  box-shadow: 0 3px 10px rgba(184, 135, 20, 0.16);
+  transform: translateY(-1px);
 }
 .ss-ftab-t{
   font-size: 13px;
@@ -11450,7 +11451,7 @@ label.other-station-box{
   text-overflow: ellipsis;
 }
 .ss-ftab.active .ss-ftab-m{
-  color: #f2d586;
+  color: #7c5c0c;
 }
 
 /* ============ MOBILE RESPONSIVE POLISH (QA AUDIT FIXES) ============ */
@@ -11529,4 +11530,28 @@ label.other-station-box{
     padding-right: 8px !important;
     text-align: center !important;
   }
+}
+
+/* ============ MANAGE MALKHANA — SINGLE-COLUMN SECTIONS LAYOUT ============ */
+.msi-card.msi-single {
+  grid-template-columns: 1fr !important;
+}
+.msi-col-full {
+  border-right: none !important;
+}
+.msi-hint {
+  font-size: 12px;
+  color: var(--khaki-ink);
+  background: #faf4e1;
+  border-bottom: 1px solid #e5dcc5;
+  padding: 8px 14px;
+  line-height: 1.45;
+}
+.msi-sec-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--slate-soft);
+  margin-left: auto;
+  white-space: nowrap;
+  padding-right: 8px;
 }

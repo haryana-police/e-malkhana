@@ -256,24 +256,13 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
             <button
               type="button"
               role="tab"
-              aria-selected={tab === 'sections'}
-              className={`ss-ftab${tab === 'sections' ? ' active' : ''}`}
-              onClick={() => setTab('sections')}
-            >
-              <div className="ss-ftab-t">Manage Malkhana</div>
-              <div className="ss-ftab-m">Sections &amp; fields</div>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
               aria-selected={tab === 'fields'}
               className={`ss-ftab${tab === 'fields' ? ' active' : ''}`}
               onClick={() => setTab('fields')}
               title="Add, edit, delete & reorder Category of Item master and fields"
             >
               <div className="ss-ftab-t">Manage Categories</div>
-              <div className="ss-ftab-m">Item categories</div>
+              <div className="ss-ftab-m">Fields &amp; item types</div>
             </button>
 
             <button
@@ -1643,8 +1632,25 @@ function DailySubmissionsTab() {
             } catch (e) { setMsg({ kind: 'error', text: (e as Error).message }); }
             finally { setBusy(false); }
           }
+          async function toggleCatActive(c: CategoryOfItem) {
+            const nextActive = c.active === false;
+            setBusy(true); setMsg(null);
+            try {
+              await api.upsertItemCategory({ id: c.id, active: nextActive });
+              await reload();
+              setMsg({
+                kind: 'ok',
+                text: `Part ${c.code || c.sectionLetter} (${c.label}) is now ${nextActive ? 'ACTIVE (visible in registration)' : 'INACTIVE (hidden from registration)'}.`,
+              });
+            } catch (e) { setMsg({ kind: 'error', text: (e as Error).message }); }
+            finally { setBusy(false); }
+          }
           async function deleteCat(c: CategoryOfItem) {
-            if (!confirm(`Delete category "${c.label}"? This also removes its columns.`)) return;
+            if ((c.count || 0) > 0) {
+              setMsg({ kind: 'error', text: `Cannot delete "${c.label}" — ${c.count} case(s) use this category. Disable it instead.` });
+              return;
+            }
+            if (!confirm(`Delete category "Part ${c.code || c.sectionLetter} · ${c.label}"? This also removes its columns.`)) return;
             setBusy(true); setMsg(null);
             try {
               await api.deleteItemCategory(c.id);
@@ -1746,121 +1752,326 @@ function DailySubmissionsTab() {
             return s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'cat';
           }
 
+          // quick inline add states (side-by-side layout)
+          const [newCatName, setNewCatName] = useState('');
+          const [addingSub, setAddingSub]   = useState(false);
+          const [newSubName, setNewSubName] = useState('');
+          const [newFldLabel, setNewFldLabel] = useState('');
+          const [newFldType, setNewFldType]   = useState<'text'|'number'|'select'|'date'|'time'>('text');
+          const [newFldReq, setNewFldReq]     = useState(false);
+
+          async function quickAddCat() {
+            const label = newCatName.trim();
+            if (!label) return;
+            const id = slug(label);
+            setBusy(true); setMsg(null);
+            try {
+              await api.upsertItemCategory({ id, label, sectionLetter: 'A', subTypes: [], fields: [] });
+              await reload();
+              setTab(id);
+              setNewCatName('');
+              setMsg({ kind: 'ok', text: `Added category "${label}".` });
+            } catch (e) { setMsg({ kind: 'error', text: (e as Error).message }); }
+            finally { setBusy(false); }
+          }
+
+          async function quickAddSub() {
+            if (!active) return;
+            const name = newSubName.trim();
+            if (!name) return;
+            const existing = active.subTypes || [];
+            if (existing.some(s => s.toLowerCase() === name.toLowerCase())) {
+              setMsg({ kind: 'error', text: `"${name}" already exists.` });
+              return;
+            }
+            setBusy(true); setMsg(null);
+            try {
+              await api.upsertItemCategory({ id: active.id, subTypes: [...existing, name] });
+              await reload();
+              setNewSubName('');
+              setAddingSub(false);
+              setMsg({ kind: 'ok', text: `Added "${name}" to ${active.label}.` });
+            } catch (e) { setMsg({ kind: 'error', text: (e as Error).message }); }
+            finally { setBusy(false); }
+          }
+
+          async function quickDeleteSub(sub: string) {
+            if (!active) return;
+            setBusy(true); setMsg(null);
+            try {
+              await api.upsertItemCategory({ id: active.id, subTypes: (active.subTypes || []).filter(s => s !== sub) });
+              await reload();
+              setMsg({ kind: 'ok', text: `Removed "${sub}".` });
+            } catch (e) { setMsg({ kind: 'error', text: (e as Error).message }); }
+            finally { setBusy(false); }
+          }
+
+          async function quickAddField() {
+            if (!active) return;
+            const label = newFldLabel.trim();
+            if (!label) return;
+            const key = slug(label);
+            const fields = [...(active.fields || [])];
+            if (fields.some(f => f.key === key)) {
+              setMsg({ kind: 'error', text: `Field "${label}" already exists.` });
+              return;
+            }
+            fields.push({ key, label, type: newFldType, required: newFldReq || undefined });
+            setBusy(true); setMsg(null);
+            try {
+              await api.upsertItemCategory({ id: active.id, fields });
+              await reload();
+              setNewFldLabel('');
+              setNewFldType('text');
+              setNewFldReq(false);
+              setMsg({ kind: 'ok', text: `Added field "${label}" to ${active.label}.` });
+            } catch (e) { setMsg({ kind: 'error', text: (e as Error).message }); }
+            finally { setBusy(false); }
+          }
+
+          async function toggleFieldReq(key: string) {
+            if (!active) return;
+            const fields = (active.fields || []).map(f => f.key === key ? { ...f, required: !f.required } : f);
+            setBusy(true); setMsg(null);
+            try {
+              await api.upsertItemCategory({ id: active.id, fields });
+              await reload();
+            } catch (e) { setMsg({ kind: 'error', text: (e as Error).message }); }
+            finally { setBusy(false); }
+          }
+
           return (
-          <div>
-            <div className="ss5-toolbar">
-              <div className="ss5-sub" style={{ margin: 0, flex: '1 1 280px' }}>
-                Manage <b>Category of Item</b> master &amp; registration fields. Changes apply immediately.
-              </div>
-              <div className="ss5-toolbar-right">
-                <button type="button" className="btn ghost ss5-btn-sm" onClick={openAddCat} disabled={busy}>+ Add Category</button>
-                {active && (
-                  <button type="button" className="btn ss5-btn-sm" onClick={openAddField} disabled={busy}>+ Add Field</button>
-                )}
-              </div>
-            </div>
+          <div className="msi-wrap">
+            {msg && <div className={`form-msg show ${msg.kind}`} style={{ marginBottom: 12 }}>{msg.text}</div>}
 
-            <div className="ss5-chip-row">
-              {cats.map(c => (
-                <button
-                  key={c.id}
-                  type="button"
-                  className={`ss5-chip${tab === c.id ? ' active' : ''}`}
-                  onClick={() => setTab(c.id)}
-                  disabled={busy}
-                >
-                  <span>{c.label}</span>
-                  <span className="ss5-chip-n">{(c.fields || []).length}</span>
-                </button>
-              ))}
-            </div>
+            {loading ? (
+              <div className="ss5-empty">Loading categories…</div>
+            ) : (
+              <div className="msi-card">
+                {/* LEFT: Categories list */}
+                <section className="msi-col msi-col-left">
+                  <div className="msi-col-head">
+                    <span className="msi-col-label">1. Item Categories ({cats.length})</span>
+                  </div>
 
-            {loading && <div className="ss5-empty">Loading categories…</div>}
-
-            {!loading && active && (
-              <div className="ss5-card">
-                <div className="ss5-card-head">
-                  <h4>
-                    <span className="ss5-letter" style={{ width: 20, height: 20, fontSize: 11 }}>{active.sectionLetter}</span>
-                    {active.label}
-                    <span className="ss5-pill neutral">{(active.fields || []).length} field{(active.fields || []).length === 1 ? '' : 's'}</span>
-                  </h4>
-                  <div className="actions">
-                    {(() => {
+                  <div className="msi-list">
+                    {cats.map((c) => {
+                      const isActive = c.id === tab;
+                      const isEnabled = c.active !== false;
+                      const deletable = (c.count || 0) === 0;
                       const inSection = cats
-                        .filter(x => x.sectionLetter === active.sectionLetter)
+                        .filter(x => x.sectionLetter === c.sectionLetter && (x.active !== false) === isEnabled)
                         .slice()
                         .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id.localeCompare(b.id));
-                      const i = inSection.findIndex(x => x.id === active.id);
-                      const atTop = i <= 0;
-                      const atBottom = i < 0 || i >= inSection.length - 1;
+                      const sIdx = inSection.findIndex(x => x.id === c.id);
                       return (
-                        <>
-                          <button type="button" className="ss5-btn-icon" title="Move category up" onClick={() => moveCat(active, -1)} disabled={busy || atTop}>↑</button>
-                          <button type="button" className="ss5-btn-icon" title="Move category down" onClick={() => moveCat(active, 1)} disabled={busy || atBottom}>↓</button>
-                          <button type="button" className="btn ghost ss5-btn-sm" onClick={() => openEditCat(active)} disabled={busy}>Edit Category</button>
-                          <button type="button" className="btn ghost ss5-btn-sm danger" onClick={() => deleteCat(active)} disabled={busy}>Delete</button>
-                        </>
+                        <div
+                          key={c.id}
+                          className={`msi-sec-row${isActive ? ' active' : ''}${!isEnabled ? ' is-inactive' : ''}`}
+                          onClick={() => { setTab(c.id); setAddingSub(false); }}
+                        >
+                          <div className="msi-sec-main">
+                            <div className="msi-sec-name">Part {c.code || c.sectionLetter} · {c.label}</div>
+                            <div className="msi-sec-meta" style={{ fontSize: 10.5, opacity: 0.78, marginTop: 1 }}>
+                              {(c.subTypes || []).length} types · {(c.fields || []).length} fields
+                              {!isEnabled ? ' · Inactive' : ''}
+                            </div>
+                          </div>
+                          <div className="msi-row-acts" onClick={e => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              className={`msi-icon-btn msi-status-btn${isEnabled ? ' on' : ' off'}`}
+                              title={isEnabled
+                                ? `Active — click to disable Part ${c.code || c.sectionLetter}`
+                                : `Inactive — click to enable Part ${c.code || c.sectionLetter}`}
+                              aria-label={isEnabled ? `Disable ${c.label}` : `Enable ${c.label}`}
+                              disabled={busy}
+                              onClick={() => toggleCatActive(c)}
+                            >
+                              <span className={`msi-status-dot${isEnabled ? ' on' : ' off'}`} />
+                            </button>
+                            <button type="button" className="msi-icon-btn" title="Move up" disabled={busy || sIdx <= 0} onClick={() => moveCat(c, -1)}>↑</button>
+                            <button type="button" className="msi-icon-btn" title="Move down" disabled={busy || sIdx < 0 || sIdx >= inSection.length - 1} onClick={() => moveCat(c, 1)}>↓</button>
+                            <button type="button" className="msi-icon-btn" title="Edit category" disabled={busy} onClick={() => openEditCat(c)}>✎</button>
+                            <button
+                              type="button"
+                              className="msi-icon-btn del"
+                              title={deletable ? 'Delete category' : `Cannot delete — ${c.count} case(s) use this category`}
+                              disabled={busy || !deletable}
+                              onClick={() => deleteCat(c)}
+                            >×</button>
+                          </div>
+                        </div>
                       );
-                    })()}
+                    })}
                   </div>
-                </div>
 
-                <div className="ss5-meta-line">
-                  <span>Sub-Type: <b>{active.subTypeLabel || '—'}</b></span>
-                  <span>Options: <b>{(active.subTypes || []).join(', ') || '—'}</b></span>
-                  <span>Section: <b>Part {active.sectionLetter}</b></span>
-                </div>
+                  <div className="msi-add-bar">
+                    <input
+                      value={newCatName}
+                      onChange={e => setNewCatName(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter') quickAddCat(); }}
+                      placeholder="New category name…"
+                      disabled={busy}
+                    />
+                    <button type="button" className="btn small" onClick={quickAddCat} disabled={busy || !newCatName.trim()}>+ Add</button>
+                  </div>
+                </section>
 
-                <div className="ss5-table-wrap">
-                  {(active.fields || []).length === 0 ? (
-                    <div className="ss5-empty">No columns yet — click <b>+ Add Field</b> to add the first one.</div>
+                {/* RIGHT: Airy Sheet (Sub-Types / Item Types pills + Registration Form Fields table) */}
+                <section className="msi-col msi-col-right msi-sheet">
+                  {!active ? (
+                    <div className="msi-empty" style={{ padding: 24 }}>Select a category on the left to manage its item types and registration fields.</div>
                   ) : (
-                    <table className="ss5-tbl">
-                      <thead>
-                        <tr>
-                          <th style={{ width: 38 }}>#</th>
-                          <th>Field Label</th>
-                          <th>Key</th>
-                          <th>Type</th>
-                          <th>Required</th>
-                          <th>Unit / Options</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(active.fields || []).map((f, i) => (
-                          <tr key={f.key}>
-                            <td className="mono">{i + 1}</td>
-                            <td>
-                              <b style={{ color: 'var(--ink-navy)' }}>{f.label}</b>
-                              {f.placeholder && <div style={{ fontSize: 10.5, color: 'var(--slate-soft)' }}>{f.placeholder}</div>}
-                            </td>
-                            <td className="mono">{f.key}</td>
-                            <td><span className={`ss5-pill ${f.type === 'select' ? 'info' : 'neutral'}`}>{f.type}</span></td>
-                            <td>{f.required ? <span className="ss5-pill good">Yes</span> : <span className="ss5-pill neutral">No</span>}</td>
-                            <td style={{ fontSize: 11, color: 'var(--slate-soft)' }}>
-                              {f.unit || (f.options && f.options.length ? f.options.join(' / ') : '—')}
-                            </td>
-                            <td className="nowrap">
-                              <span className="actions">
-                                <button type="button" className="ss5-btn-icon" title="Move up" onClick={() => moveField(f, -1)} disabled={busy || i === 0}>↑</button>
-                                <button type="button" className="ss5-btn-icon" title="Move down" onClick={() => moveField(f, 1)} disabled={busy || i === (active.fields || []).length - 1}>↓</button>
-                                <button type="button" className="btn ghost ss5-btn-sm" onClick={() => openEditField(f)} disabled={busy}>Edit</button>
-                                <button type="button" className="btn ghost ss5-btn-sm danger" onClick={() => deleteField(f)} disabled={busy}>Del</button>
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    <>
+                      <div className="msi-sheet-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                        <div>
+                          <div className="msi-col-title">{active.label}</div>
+                          <div className="msi-sheet-meta">
+                            Loads automatically when selected in <b>Category of Item</b> during Registration
+                          </div>
+                        </div>
+                        <button type="button" className="btn ghost ss5-btn-sm" onClick={() => openEditCat(active)} disabled={busy}>
+                          Edit Details
+                        </button>
+                      </div>
+
+                      {/* Sub-Types / Item Types */}
+                      <div className="msi-block">
+                        <div className="msi-sec-banner">
+                          <span className="msi-sec-banner-title">Sub-Types / Item Types</span>
+                          <span className="msi-sec-banner-cnt">{(active.subTypes || []).length} {(active.subTypes || []).length === 1 ? 'type' : 'types'}</span>
+                        </div>
+                        <div className="msi-chips">
+                          {(active.subTypes || []).map(sub => (
+                            <span key={sub} className="msi-chip">
+                              <span>{sub}</span>
+                              <button type="button" disabled={busy} title={`Remove "${sub}"`} onClick={() => quickDeleteSub(sub)}>×</button>
+                            </span>
+                          ))}
+                          {addingSub ? (
+                            <input
+                              className="msi-chip-input"
+                              value={newSubName}
+                              onChange={e => setNewSubName(e.target.value)}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter' && newSubName.trim()) quickAddSub();
+                                if (e.key === 'Escape') { setAddingSub(false); setNewSubName(''); }
+                              }}
+                              onBlur={() => { if (!newSubName.trim()) setAddingSub(false); }}
+                              placeholder="Type name + Enter"
+                              autoFocus
+                              disabled={busy}
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              className="msi-chip-add"
+                              disabled={busy}
+                              onClick={() => { setAddingSub(true); setNewSubName(''); }}
+                            >+ Add type</button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Registration Form Fields */}
+                      <div className="msi-block">
+                        <div className="msi-sec-banner">
+                          <span className="msi-sec-banner-title">Registration Form Fields</span>
+                          <span className="msi-sec-banner-cnt">{(active.fields || []).length} {(active.fields || []).length === 1 ? 'field' : 'fields'}</span>
+                        </div>
+
+                        {(active.fields || []).length === 0 ? (
+                          <div className="msi-empty" style={{ padding: '10px 0' }}>No custom registration fields yet for this category.</div>
+                        ) : (
+                          <div className="msi-fld-scroll">
+                            <table className="msi-fld-tbl">
+                              <thead>
+                                <tr>
+                                  <th>Field Label</th>
+                                  <th style={{ width: 98 }}>Type</th>
+                                  <th style={{ width: 96 }}>Required</th>
+                                  <th style={{ width: 120, textAlign: 'right' }}>Actions</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {(active.fields || []).map((f, i) => (
+                                  <tr key={f.key}>
+                                    <td>
+                                      <b>{f.label}</b>
+                                      {f.unit && <span className="msi-fld-unit"> ({f.unit})</span>}
+                                      {f.options && f.options.length > 0 && (
+                                        <div style={{ fontSize: 10.5, color: 'var(--slate-soft)' }}>{f.options.join(' / ')}</div>
+                                      )}
+                                    </td>
+                                    <td><span className="msi-type-badge">{f.type}</span></td>
+                                    <td>
+                                      <button
+                                        type="button"
+                                        className={`msi-req-btn${f.required ? ' on' : ''}`}
+                                        disabled={busy}
+                                        onClick={() => toggleFieldReq(f.key)}
+                                      >
+                                        {f.required ? 'Required' : 'Optional'}
+                                      </button>
+                                    </td>
+                                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                      <button type="button" className="msi-icon-btn" title="Move up" onClick={() => moveField(f, -1)} disabled={busy || i === 0}>↑</button>
+                                      <button type="button" className="msi-icon-btn" title="Move down" onClick={() => moveField(f, 1)} disabled={busy || i === (active.fields || []).length - 1}>↓</button>
+                                      <button type="button" className="msi-icon-btn" title="Edit field" onClick={() => openEditField(f)} disabled={busy}>✎</button>
+                                      <button type="button" className="msi-rm-link" style={{ marginLeft: 4 }} onClick={() => deleteField(f)} disabled={busy}>×</button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+
+                        <div className="msi-add-field-row">
+                          <input
+                            value={newFldLabel}
+                            onChange={e => setNewFldLabel(e.target.value)}
+                            onKeyDown={e => { if (e.key === 'Enter') quickAddField(); }}
+                            placeholder="+ Add field (e.g. Seal Number)"
+                            disabled={busy}
+                          />
+                          <select
+                            value={newFldType}
+                            onChange={e => setNewFldType(e.target.value as 'text'|'number'|'select'|'date'|'time')}
+                            disabled={busy}
+                          >
+                            <option value="text">Text</option>
+                            <option value="number">Number</option>
+                            <option value="select">Dropdown</option>
+                            <option value="date">Date</option>
+                            <option value="time">Time</option>
+                          </select>
+                          <label className="msi-chk">
+                            <input
+                              type="checkbox"
+                              checked={newFldReq}
+                              onChange={e => setNewFldReq(e.target.checked)}
+                              disabled={busy}
+                            />
+                            Required
+                          </label>
+                          <button
+                            type="button"
+                            className="btn small"
+                            onClick={quickAddField}
+                            disabled={busy || !newFldLabel.trim()}
+                          >Add Field</button>
+                        </div>
+                      </div>
+                    </>
                   )}
-                </div>
+                </section>
               </div>
             )}
 
             {fieldDraft && active && (
-              <div className="ss5-drawer">
+              <div className="ss5-drawer" style={{ marginTop: 12 }}>
                 <div className="ss5-toolbar" style={{ marginBottom: 0 }}>
                   <b style={{ fontSize: 12.5, color: 'var(--ink-navy)' }}>{fieldDraft.key ? `Edit field — ${fieldDraft.label || fieldDraft.key}` : `+ Add field to ${active.label}`}</b>
                   <div className="actions">
@@ -1901,7 +2112,7 @@ function DailySubmissionsTab() {
             )}
 
             {catDraft && (
-              <div className="ss5-drawer">
+              <div className="ss5-drawer" style={{ marginTop: 12 }}>
                 <div className="ss5-toolbar" style={{ marginBottom: 0 }}>
                   <b style={{ fontSize: 12.5, color: 'var(--ink-navy)' }}>{catDraft.id ? `Edit category — ${catDraft.label}` : 'Add new category'}</b>
                   <div className="actions">
@@ -1945,8 +2156,6 @@ function DailySubmissionsTab() {
                 </div>
               </div>
             )}
-
-            {msg && <div className={`form-msg show ${msg.kind}`} style={{ marginTop: 8 }}>{msg.text}</div>}
           </div>
           );
           }

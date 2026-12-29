@@ -69,13 +69,20 @@ export function MalkhanaLocations({ cases, racks }: Props) {
 
   return (
     <div className="view active" id="view-locations">
-      <div className="ml-head">
+      <div className="ml-head" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <h1 className="ml-title">Malkhana Sections</h1>
           <div className="ml-sub">
             Select a rack, almirah, or yard to view stored items, FIRs, and remaining quantities.
           </div>
         </div>
+        <Link
+          to="/locations/manage"
+          className="btn small"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none', whiteSpace: 'nowrap' }}
+        >
+          ⚙ Manage Sections
+        </Link>
       </div>
 
       {/* Same Option A Accent-Top Card strip as System Settings */}
