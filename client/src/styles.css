@@ -9640,6 +9640,9 @@ label.other-station-box{
   box-shadow: 0 12px 28px rgba(14, 40, 65, 0.18);
   max-height: 230px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   text-transform: none;
   letter-spacing: normal;
   font-weight: 500;
@@ -10704,6 +10707,9 @@ label.other-station-box{
   box-shadow: 0 12px 28px rgba(14, 40, 65, 0.18);
   max-height: 230px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   text-transform: none;
   letter-spacing: normal;
   font-weight: 500;
@@ -11388,7 +11394,7 @@ label.other-station-box{
 /* ============ SYSTEM SETTINGS — FLAT 5 FULL-WIDTH TABS + DIVIDER ============ */
 .ss-flat-tabs{
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 10px;
   padding-bottom: 16px;
   border-bottom: 2px solid #d5c5a1;
@@ -11476,5 +11482,51 @@ label.other-station-box{
     display: flex !important;
     flex-direction: column !important;
     justify-content: center !important;
+  }
+  /* Register Property Step 1 mobile fixes:
+     1) Prevent iOS Safari date/time inputs from overflowing 2-col cards.
+     2) Align inputs at the same bottom baseline when one label wraps to 2 lines. */
+  .form-card.rc .rc-group,
+  .form-card.rc-page .rc-group {
+    overflow: hidden !important;
+  }
+  .form-card.rc .rc-grid,
+  .form-card.rc-page .rc-grid {
+    align-items: end !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px 10px !important;
+  }
+  .form-card.rc .rc-grid > label,
+  .form-card.rc-page .rc-grid > label {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    justify-content: flex-end !important;
+  }
+  .form-card.rc .rc-grid input,
+  .form-card.rc .rc-grid select,
+  .form-card.rc .rc-grid textarea,
+  .form-card.rc .rc-grid input[type="date"],
+  .form-card.rc .rc-grid input[type="time"],
+  .form-card.rc-page .rc-grid input,
+  .form-card.rc-page .rc-grid select,
+  .form-card.rc-page .rc-grid textarea,
+  .form-card.rc-page .rc-grid input[type="date"],
+  .form-card.rc-page .rc-grid input[type="time"] {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  .form-card.rc .rc-grid input[type="date"],
+  .form-card.rc .rc-grid input[type="time"],
+  .form-card.rc-page .rc-grid input[type="date"],
+  .form-card.rc-page .rc-grid input[type="time"] {
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    display: block !important;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+    text-align: center !important;
   }
 }

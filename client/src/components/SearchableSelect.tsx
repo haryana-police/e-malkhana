@@ -90,14 +90,18 @@ export function SearchableSelect({
   }, [filtered.length, query]);
 
   useEffect(() => {
-    function onDocDown(e: MouseEvent) {
+    function onDocDown(e: MouseEvent | TouchEvent) {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setOpen(false);
         setQuery('');
       }
     }
     document.addEventListener('mousedown', onDocDown);
-    return () => document.removeEventListener('mousedown', onDocDown);
+    document.addEventListener('touchstart', onDocDown, { passive: true });
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      document.removeEventListener('touchstart', onDocDown);
+    };
   }, []);
 
   function pick(val: string) {
@@ -195,10 +199,8 @@ export function SearchableSelect({
                 aria-selected={opt.value === value}
                 className={`ss-combo-opt${idx === activeIdx ? ' active' : ''}${opt.value === value ? ' selected' : ''}`}
                 onMouseEnter={() => setActiveIdx(idx)}
-                onMouseDown={e => {
-                  e.preventDefault();
-                  pick(opt.value);
-                }}
+                onMouseDown={e => e.preventDefault()}
+                onClick={() => pick(opt.value)}
               >
                 <span className="ss-combo-label">{renderPrefixHighlight(opt.label, query)}</span>
                 {opt.sub && <span className="ss-combo-sub">{renderPrefixHighlight(opt.sub, query)}</span>}
@@ -210,10 +212,8 @@ export function SearchableSelect({
               role="option"
               aria-selected={value === otherValue}
               className="ss-combo-opt other-opt"
-              onMouseDown={e => {
-                e.preventDefault();
-                pick(otherValue);
-              }}
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => pick(otherValue)}
             >
               <span className="ss-combo-label">+ {otherLabel}</span>
               <span className="ss-combo-sub">Manual</span>

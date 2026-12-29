@@ -25,7 +25,7 @@ interface Props {
 // Title shown in the focused (single-part) header strip.
 const FOCUS_TITLE: Record<string, string> = {
   thresholds: 'Alert Thresholds',
-  fields: 'Item Type Fields',
+  fields: 'Manage Categories',
   backup: 'Backup & Restore',
   log: 'Activity log',
   movements: 'Movement Logs',
@@ -262,6 +262,18 @@ export function SettingsModal({ open, onClose, onUpdated, onOpenSectionsManager,
             >
               <div className="ss-ftab-t">Manage Malkhana</div>
               <div className="ss-ftab-m">Sections &amp; fields</div>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'fields'}
+              className={`ss-ftab${tab === 'fields' ? ' active' : ''}`}
+              onClick={() => setTab('fields')}
+              title="Add, edit, delete & reorder Category of Item master and fields"
+            >
+              <div className="ss-ftab-t">Manage Categories</div>
+              <div className="ss-ftab-m">Item categories</div>
             </button>
 
             <button
