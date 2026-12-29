@@ -1601,8 +1601,31 @@ export async function seedInspectionsIfEmpty() {
 
 // Convenience: ensure everything is ready before any read or write.  Call
 // this at the top of every exported store function.
+// Seed the 1-Click Test & Dev accounts idempotently on every boot so the VM
+// has them even on existing databases without manual SQL.
+const TEST_ACCOUNTS_SEED = [
+  { id: 'TEST-SHO-01', initials: 'S1', name: 'Test SHO 1',      rank: 'Inspector',      designation: 'SHO',               station: 'Test Police Station 1',        password: '1234' },
+  { id: 'TEST-MM-01',  initials: 'M1', name: 'Test MM 1',       rank: 'Head Constable', designation: 'Malkhana Moharrir', station: 'Test Police Station 1',        password: '1234' },
+  { id: 'TEST-SHO-02', initials: 'S2', name: 'Test SHO 2',      rank: 'Inspector',      designation: 'SHO',               station: 'Test Police Station 2',        password: '1234' },
+  { id: 'TEST-MM-02',  initials: 'M2', name: 'Test MM 2',       rank: 'Head Constable', designation: 'Malkhana Moharrir', station: 'Test Police Station 2',        password: '1234' },
+  { id: 'DEV-ADMIN',   initials: 'DA', name: 'Developer Admin', rank: 'Admin',          designation: 'Developer Admin',   station: 'Demo Data Sandbox (All Demo)', password: '1234' },
+];
+
+export async function ensureTestAccounts() {
+  await initSchema();
+  for (const u of TEST_ACCOUNTS_SEED) {
+    await pool.query(
+      `INSERT INTO users (id, initials, name, rank, designation, station, password)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)
+       ON CONFLICT (id) DO NOTHING`,
+      [u.id, u.initials, u.name, u.rank, u.designation, u.station, u.password]
+    );
+  }
+}
+
 export async function ensureReady() {
   await seedIfEmpty();
+  await ensureTestAccounts();
   await seedBnsSectionsIfEmpty();
   await seedItemTypesIfEmpty();
   await seedItemTypeFieldsIfEmpty();
