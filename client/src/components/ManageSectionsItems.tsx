@@ -264,6 +264,25 @@ export function ManageSectionsItems({ racks, onRacksChange, embedded = false }: 
     }
   }
 
+  async function handleToggleSection(s: RackItem) {
+    const nextActive = s.active === false ? true : false;
+    setBusy(true); setMsg(null);
+    try {
+      await api.toggleSection(s.letter, nextActive);
+      const fresh = (await api.sections('all')).slice().sort(byOrder);
+      setSections(fresh);
+      onRacksChange(fresh.filter(r => r.active !== false));
+      setMsg({
+        kind: 'ok',
+        text: `Part ${s.letter} (${s.name}) is now ${nextActive ? 'ACTIVE (visible in registration & sections)' : 'INACTIVE (hidden for this station)'}.`,
+      });
+    } catch (e) {
+      setMsg({ kind: 'error', text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="view active msi-page" style={embedded ? { paddingTop: 0 } : undefined}>
       {!embedded && (
@@ -286,55 +305,81 @@ export function ManageSectionsItems({ racks, onRacksChange, embedded = false }: 
           </div>
 
           <div className="msi-list">
-            {sections.map((s, idx) => {
-              const active = s.letter === selectedLetter;
-              const isEditing = editingSec === s.letter;
-              const deletable = (s.count || 0) === 0;
-              return (
-                <div
-                  key={s.letter}
-                  className={`msi-sec-row${active ? ' active' : ''}`}
-                  onClick={() => { if (!isEditing) setSelectedLetter(s.letter); }}
-                >
-                  <div className="msi-sec-main">
-                    {isEditing ? (
-                      <div className="msi-inline-edit" onClick={e => e.stopPropagation()}>
-                        <input
-                          value={editSecVal}
-                          onChange={e => setEditSecVal(e.target.value)}
-                          onKeyDown={e => {
-                            if (e.key === 'Enter') handleSaveSectionRename(s.letter);
-                            if (e.key === 'Escape') setEditingSec(null);
-                          }}
-                          autoFocus
+            {(() => {
+              const activeSecs = sections.filter(s => s.active !== false);
+              const inactiveSecs = sections.filter(s => s.active === false);
+              const renderRow = (s: typeof sections[number]) => {
+                const origIdx = sections.findIndex(x => x.letter === s.letter);
+                const active = s.letter === selectedLetter;
+                const isEditing = editingSec === s.letter;
+                const deletable = (s.count || 0) === 0;
+                return (
+                  <div
+                    key={s.letter}
+                    className={`msi-sec-row${active ? ' active' : ''}${s.active === false ? ' is-inactive' : ''}`}
+                    onClick={() => { if (!isEditing) setSelectedLetter(s.letter); }}
+                  >
+                    <div className="msi-sec-main">
+                      {isEditing ? (
+                        <div className="msi-inline-edit" onClick={e => e.stopPropagation()}>
+                          <input
+                            value={editSecVal}
+                            onChange={e => setEditSecVal(e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') handleSaveSectionRename(s.letter);
+                              if (e.key === 'Escape') setEditingSec(null);
+                            }}
+                            autoFocus
+                            disabled={busy}
+                          />
+                          <button type="button" className="msi-icon-btn ok" onClick={() => handleSaveSectionRename(s.letter)} disabled={busy}>✓</button>
+                          <button type="button" className="msi-icon-btn" onClick={() => setEditingSec(null)} disabled={busy}>✕</button>
+                        </div>
+                      ) : (
+                        <div className="msi-sec-title-row">
+                          <div className="msi-sec-name">Part {s.letter} · {s.name}</div>
+                        </div>
+                      )}
+                    </div>
+                    {!isEditing && (
+                      <div className="msi-row-acts" onClick={e => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          className={`msi-icon-btn msi-status-btn${s.active === false ? ' off' : ' on'}`}
+                          title={s.active === false
+                            ? `Inactive for this station — click to enable Part ${s.letter}`
+                            : `Active for this station — click to disable Part ${s.letter}`}
+                          aria-label={s.active === false ? `Enable Part ${s.letter}` : `Disable Part ${s.letter}`}
                           disabled={busy}
-                        />
-                        <button type="button" className="msi-icon-btn ok" onClick={() => handleSaveSectionRename(s.letter)} disabled={busy}>✓</button>
-                        <button type="button" className="msi-icon-btn" onClick={() => setEditingSec(null)} disabled={busy}>✕</button>
+                          onClick={() => handleToggleSection(s)}
+                        >
+                          <span className={`msi-status-dot${s.active === false ? ' off' : ' on'}`} />
+                        </button>
+                        <button type="button" className="msi-icon-btn" title="Move up" disabled={busy || origIdx <= 0} onClick={() => handleMoveSection(origIdx, -1)}>↑</button>
+                        <button type="button" className="msi-icon-btn" title="Move down" disabled={busy || origIdx === sections.length - 1} onClick={() => handleMoveSection(origIdx, 1)}>↓</button>
+                        <button type="button" className="msi-icon-btn" title="Rename section" disabled={busy} onClick={() => { setEditingSec(s.letter); setEditSecVal(s.name); }}>✎</button>
+                        <button
+                          type="button"
+                          className="msi-icon-btn del"
+                          title={deletable ? 'Delete section' : `Cannot delete — ${s.count} case(s) here`}
+                          disabled={busy || !deletable}
+                          onClick={() => handleDeleteSection(s)}
+                        >×</button>
                       </div>
-                    ) : (
-                      <>
-                        <div className="msi-sec-name">Part {s.letter} · {s.name}</div>
-                      </>
                     )}
                   </div>
-                  {!isEditing && (
-                    <div className="msi-row-acts" onClick={e => e.stopPropagation()}>
-                      <button type="button" className="msi-icon-btn" title="Move up" disabled={busy || idx === 0} onClick={() => handleMoveSection(idx, -1)}>↑</button>
-                      <button type="button" className="msi-icon-btn" title="Move down" disabled={busy || idx === sections.length - 1} onClick={() => handleMoveSection(idx, 1)}>↓</button>
-                      <button type="button" className="msi-icon-btn" title="Rename section" disabled={busy} onClick={() => { setEditingSec(s.letter); setEditSecVal(s.name); }}>✎</button>
-                      <button
-                        type="button"
-                        className="msi-icon-btn del"
-                        title={deletable ? 'Delete section' : `Cannot delete — ${s.count} case(s) here`}
-                        disabled={busy || !deletable}
-                        onClick={() => handleDeleteSection(s)}
-                      >×</button>
-                    </div>
+                );
+              };
+              return (
+                <>
+                  {activeSecs.map(s => renderRow(s))}
+                  {inactiveSecs.length > 0 && (
+                    <div className="msi-inactive-divider">Inactive ({inactiveSecs.length})</div>
                   )}
-                </div>
+                  {inactiveSecs.map(s => renderRow(s))}
+                </>
               );
-            })}
+            })()}
           </div>
 
           <div className="msi-add-bar">

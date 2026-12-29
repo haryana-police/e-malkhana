@@ -51,7 +51,7 @@ export function CaseProperty({
     return Array.from(map.entries()).map(([letter, name]) => ({
       letter,
       name,
-      label: `${letter.replace('PART ', '')} · ${name}`,
+      label: name,
     }));
   }, [cases]);
 

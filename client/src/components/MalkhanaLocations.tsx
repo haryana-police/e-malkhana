@@ -64,7 +64,7 @@ export function MalkhanaLocations({ cases, racks }: Props) {
   const currentLabel = useMemo(() => {
     if (selectedLoc === 'ALL') return 'All Locations';
     const r = sortedRacks.find(x => sectionCode(x.letter) === selectedLoc);
-    return r ? `Part ${r.letter} · ${r.name}` : `Part ${selectedLoc}`;
+    return r ? r.name : selectedLoc;
   }, [selectedLoc, sortedRacks]);
 
   return (
@@ -103,9 +103,9 @@ export function MalkhanaLocations({ cases, racks }: Props) {
               aria-selected={active}
               className={`ss-tile${active ? ' active' : ''}`}
               onClick={() => setSelectedLoc(code)}
-              title={`Part ${r.letter} — ${r.name}`}
+              title={r.name}
             >
-              <div className="ss-tile-name">Part {r.letter} · {r.name}</div>
+              <div className="ss-tile-name">{r.name}</div>
               <div className="ss-tile-meta">{n} {n === 1 ? 'item' : 'items'}</div>
             </button>
           );

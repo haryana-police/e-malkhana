@@ -1139,7 +1139,7 @@ export async function upsertItemCategory(cat) {
   if (!id || !label) throw new Error('id and label are required');
   if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('id must be letters/numbers/-/_ only');
   const section = String(cat.sectionLetter || 'A').toUpperCase().trim();
-  if (!DEFAULT_SECTIONS.some(s => s.letter === section)) throw new Error(`unknown section: ${section}`);
+  if (!/^[A-Z]{1,2}$/.test(section)) throw new Error(`unknown section: ${section}`);
   await pool.query(
     `INSERT INTO item_categories
        (id, label, section_letter, sub_type_label, sub_type_control, sub_types, fields, sort_order, active)

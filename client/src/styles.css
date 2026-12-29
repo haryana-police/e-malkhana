@@ -938,8 +938,8 @@
 
 /* ============ Zero-Reflow Sidebar Hover Overlay (60fps smooth) ============ */
 .sidebar-rail-spacer{
-  width: 68px;
-  min-width: 68px;
+  width: 64px;
+  min-width: 64px;
   flex-shrink: 0;
   height: 100vh;
 }
@@ -990,6 +990,65 @@
     gap: 2px 6px !important;
     width: 100% !important;
   }
+}
+
+/* ============ Section Active/Inactive Dot Toggle (Green / Red) ============ */
+.msi-sec-title-row{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.msi-status-dot{
+  width: 10px;
+  height: 10px;
+  min-width: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  padding: 0;
+  pointer-events: none;
+}
+.msi-status-dot.on{
+  background: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.22);
+}
+.msi-status-dot.off{
+  background: #dc2626;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.22);
+}
+.msi-icon-btn.msi-status-btn.on:not(:disabled){
+  border-color: #86efac;
+}
+.msi-icon-btn.msi-status-btn.off:not(:disabled){
+  border-color: #fca5a5;
+}
+.msi-icon-btn.msi-status-btn:hover:not(:disabled){
+  background: #f8fafc;
+}
+.msi-sec-row.is-inactive:not(.active){
+  opacity: 0.62;
+}
+.msi-sec-row.is-inactive:not(.active) .msi-sec-name{
+  text-decoration: line-through;
+  text-decoration-color: rgba(220, 38, 38, 0.55);
+}
+.msi-inactive-divider{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #991b1b;
+  margin: 8px 2px 3px;
+}
+.msi-inactive-divider::before,
+.msi-inactive-divider::after{
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #fca5a5;
 }
 
 .us-pop-anchor{
@@ -9795,7 +9854,13 @@ label.other-station-box{
   }
   #view-dashboard .scan-bar .rt-dl-full{ display: none !important; }
   #view-dashboard .scan-bar .rt-dl-short{ display: inline !important; }
-  #view-dashboard .scan-bar .rt-pager-inline{ display: none !important; }
+  #view-dashboard .scan-bar .rt-pager-inline{
+    display: flex !important;
+    flex: 1 1 100% !important;
+    justify-content: center !important;
+    padding: 6px 0 2px !important;
+    margin: 0 !important;
+  }
 }
 
 /* ============ HARDCODED HARYANA POLICE EMBLEM (SIDEBAR, RAIL & LETTERHEAD) ============ */
@@ -10853,7 +10918,13 @@ label.other-station-box{
   }
   #view-dashboard .scan-bar .rt-dl-full{ display: none !important; }
   #view-dashboard .scan-bar .rt-dl-short{ display: inline !important; }
-  #view-dashboard .scan-bar .rt-pager-inline{ display: none !important; }
+  #view-dashboard .scan-bar .rt-pager-inline{
+    display: flex !important;
+    flex: 1 1 100% !important;
+    justify-content: center !important;
+    padding: 6px 0 2px !important;
+    margin: 0 !important;
+  }
 }
 
 /* ============ HARDCODED HARYANA POLICE EMBLEM (SIDEBAR, RAIL & LETTERHEAD) ============ */
@@ -11374,4 +11445,36 @@ label.other-station-box{
 }
 .ss-ftab.active .ss-ftab-m{
   color: #f2d586;
+}
+
+/* ============ MOBILE RESPONSIVE POLISH (QA AUDIT FIXES) ============ */
+@media (max-width: 768px) {
+  .sidebar-rail-spacer,
+  .sidebar.is-rail-hover {
+    display: none !important;
+  }
+  .ml-table-wrap,
+  .cpd-mv-table-wrap,
+  .settings-section table,
+  .bk-table-wrap {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100% !important;
+  }
+  .cpd-mv-table-wrap {
+    width: 100% !important;
+  }
+  .cpd-top-actions .btn,
+  .cpd-actions .btn {
+    min-height: 36px !important;
+  }
+  .ss-tabs,
+  .ss-ftabs {
+    align-items: stretch !important;
+  }
+  .ss-ftab {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+  }
 }

@@ -287,12 +287,15 @@ function SectionChipsCell({ chips, caseKey }: { chips: { code: string; title: st
       if (wrapRef.current?.contains(t) || popRef.current?.contains(t)) return;
       setOpen(false);
     };
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setOpen(false); };
     const onScrollOrResize = () => setOpen(false);
     document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
     window.addEventListener('scroll', onScrollOrResize, true);
     window.addEventListener('resize', onScrollOrResize);
     return () => {
       document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
       window.removeEventListener('scroll', onScrollOrResize, true);
       window.removeEventListener('resize', onScrollOrResize);
     };
@@ -606,7 +609,7 @@ export function RegisterTable({
                 onClick={(e) => { e.stopPropagation(); if (onClearSection) onClearSection(); }}
                 title={isOther
                   ? `Other Malkhana${otherSt ? ` — ${otherSt}` : ''}`
-                  : `Part ${c.section?.replace('PART ', '') || '?'} — click rack name in sidebar to filter`}
+                  : (c.sectionName || 'Not Selected')}
               >
                 <span>{isOther ? 'Other Malkhana' : c.sectionName}</span>
               </span>

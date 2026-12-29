@@ -2214,11 +2214,7 @@ function MovementLogsManager() {
                     </span>
                   </div>
                   <div className="audit-row-foot">
-                    <span className="audit-user">
-                      <span className="audit-user-name">by {r.movedBy || '—'}</span>
-                    </span>
-                    <span style={{ color: 'var(--slate-soft)', margin: '0 6px' }}>·</span>
-                    <span className="audit-time">{fmtMovementTime(r.timestamp)}</span>
+                    <span className="audit-user-name">by {r.movedBy || '—'} · {fmtMovementTime(r.timestamp)}</span>
                   </div>
                 </div>
               ))

@@ -1018,9 +1018,9 @@ async function createOneCase(req, body) {
   // case-specific specifics instead of overloading itemType.
   let itemTypeId = null, itemTypeName = null;
   if (body.itemTypeId != null && body.itemTypeId !== '' && body.itemTypeId !== 0) {
-    const it = db_itemTypeById(Number(body.itemTypeId));
+    const it = await resolveItemTypeById(Number(body.itemTypeId), sectionOwnerKey(req));
     if (!it) { const e = new Error(`unknown item type id: ${body.itemTypeId}`); e.status = 400; throw e; }
-    if (it.sectionLetter !== section.letter) {
+    if (section && it.sectionLetter !== section.letter) {
       const e = new Error(`item type "${it.name}" belongs to Part ${it.sectionLetter}, not Part ${section.letter}`);
       e.status = 400; throw e;
     }
@@ -1417,7 +1417,9 @@ app.patch('/api/cases/:id', async (req, res, next) => {
     // Normalise / validate section letter if provided.
     let newSectionLetter = null;
     if (patch.section != null) {
-      const sec = db_sectionByLetter(patch.section);
+      const ownerKey = sectionOwnerKey(req);
+      await ensureStationSectionsSeeded(ownerKey);
+      const sec = db_sectionByLetter(patch.section, ownerKey);
       if (!sec) { const e = new Error(`unknown section: ${patch.section}`); e.status = 400; throw e; }
       newSectionLetter = sec.letter;
     }
@@ -1431,7 +1433,7 @@ app.patch('/api/cases/:id', async (req, res, next) => {
         newItemTypeId = null;                    // clear the link
         newItemTypeName = null;
       } else {
-        const it = db_itemTypeById(Number(raw));
+        const it = await resolveItemTypeById(Number(raw), sectionOwnerKey(req));
         if (!it) { const e = new Error(`unknown item type: ${raw}`); e.status = 400; throw e; }
         if (newSectionLetter && it.sectionLetter !== newSectionLetter) {
           const e = new Error(`item type "${it.name}" belongs to Part ${it.sectionLetter}, not Part ${newSectionLetter}`);
@@ -2412,12 +2414,30 @@ app.post('/api/scan', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// Helper: resolve an item type by id from the mirror (or null).
+// Helper: resolve an item type by id from global mirror OR station_item_types table.
 function db_itemTypeById(id) {
   const db = getDb();
   const n = Number(id);
   if (!Number.isInteger(n)) return null;
   return (db.itemTypes || []).find(t => t.id === n) || null;
+}
+async function resolveItemTypeById(id, ownerKey = null) {
+  const globalHit = db_itemTypeById(id);
+  if (globalHit) return globalHit;
+  const n = Number(id);
+  if (!Number.isInteger(n)) return null;
+  try {
+    await ensureStationItemTypesTable();
+    const res = await pool.query(
+      ownerKey
+        ? `SELECT id::int AS id, section_letter AS "sectionLetter", name, sort_order AS "sortOrder", active FROM station_item_types WHERE id = $1 AND owner_station = $2 LIMIT 1`
+        : `SELECT id::int AS id, section_letter AS "sectionLetter", name, sort_order AS "sortOrder", active FROM station_item_types WHERE id = $1 LIMIT 1`,
+      ownerKey ? [n, ownerKey] : [n]
+    );
+    return res.rows[0] || null;
+  } catch {
+    return null;
+  }
 }
 
 // =================== helpers: Movement Types (admin-managed vocabulary) ===================
@@ -2711,6 +2731,9 @@ async function ensureStationItemTypesTable() {
     ON station_item_types (owner_station, section_letter, sort_order)
   `);
   _stationItemTypesReady = true;
+  // Drop legacy global FKs so per-station sections & item types can be saved cleanly.
+  await pool.query(`ALTER TABLE item_categories DROP CONSTRAINT IF EXISTS item_categories_section_letter_fkey`).catch(() => {});
+  await pool.query(`ALTER TABLE cases DROP CONSTRAINT IF EXISTS cases_item_type_id_fkey`).catch(() => {});
 }
 
 async function ensureStationItemTypesSeeded(ownerKey) {
@@ -3501,12 +3524,15 @@ app.patch('/api/sections/:letter', async (req, res, next) => {
     if (!existing) { const e = new Error('section not found'); e.status = 404; throw e; }
     const prev = existing.name;
     await pool.query(
-      `UPDATE station_sections SET name = $3 WHERE owner_station = $1 AND letter = $2`,
-      [ownerKey, letter, name]
+      `UPDATE station_sections SET name = $2 WHERE letter = $1`,
+      [letter, name]
     );
-    _stationSectionsCache.delete(ownerKey);
+    await pool.query(`UPDATE sections SET name = $2 WHERE letter = $1`, [letter, name]).catch(() => {});
+    _stationSectionsCache.clear();
+    const mirrorSec = getDb().sections.find(x => x.letter === letter);
+    if (mirrorSec) mirrorSec.name = name;
     const updated = (await getStationSectionsForReq(req)).find(x => x.letter === letter);
-    await auditMm(req, 'section.rename', letter, `Renamed Part ${letter} (${ownerKey}): "${prev}" → "${name}"`);
+    await auditMm(req, 'section.rename', letter, `Renamed Part ${letter} globally (${ownerKey}): "${prev}" → "${name}"`);
     res.json(updated);
   } catch (e) { next(e); }
 });
@@ -3531,6 +3557,30 @@ app.patch('/api/sections/:letter/active', async (req, res, next) => {
 });
 
 // Add a new malkhana section for THIS station only.
+// Toggle a section Active (green dot) / Inactive (red dot) for THIS station only.
+// Item types & fields follow their parent section automatically.
+app.post('/api/sections/:letter/toggle', async (req, res, next) => {
+  try {
+    const ownerKey = sectionOwnerKey(req);
+    const letter = String(req.params.letter || '').toUpperCase().trim();
+    if (!/^[A-Z]{1,2}$/.test(letter)) { const e = new Error('invalid section letter'); e.status = 400; throw e; }
+    await ensureStationSectionsSeeded(ownerKey);
+    const nextActive = typeof req.body?.active === 'boolean' ? req.body.active : null;
+    if (nextActive === null) { const e = new Error('active (boolean) is required'); e.status = 400; throw e; }
+    const upd = await pool.query(
+      `UPDATE station_sections SET active = $3 WHERE owner_station = $1 AND letter = $2 RETURNING letter, name, active, sort_order AS "sortOrder"`,
+      [ownerKey, letter, nextActive]
+    );
+    if (!upd.rows.length) {
+      const e = new Error('section not found for this station'); e.status = 404; throw e;
+    }
+    _stationSectionsCache.delete(ownerKey);
+    const fresh = (await getStationSectionsForReq(req)).find(x => x.letter === letter);
+    await auditMm(req, 'section.toggle', letter, `${nextActive ? 'Enabled' : 'Disabled'} Part ${letter} (${ownerKey}): "${fresh?.name || letter}"`);
+    res.json(fresh || upd.rows[0]);
+  } catch (e) { next(e); }
+});
+
 app.post('/api/sections', async (req, res, next) => {
   try {
     const ownerKey = sectionOwnerKey(req);
@@ -3561,13 +3611,53 @@ app.post('/api/sections', async (req, res, next) => {
       chosen = found;
     }
     const maxOrder = current.reduce((m, s) => Math.max(m, (s.sortOrder || 0)), -1);
+    // Insert ACTIVE (Green dot) for the creating station, and INACTIVE (Red dot)
+    // for every other station + global sections master so they can opt in.
+    await pool.query(
+      `INSERT INTO sections (letter, name, active, sort_order)
+       VALUES ($1, $2, FALSE, $3)
+       ON CONFLICT (letter) DO UPDATE SET name = EXCLUDED.name`,
+      [chosen, name, maxOrder + 1]
+    ).catch(() => {});
     await pool.query(
       `INSERT INTO station_sections (owner_station, letter, name, active, sort_order)
-       VALUES ($1, $2, $3, TRUE, $4)`,
+       VALUES ($1, $2, $3, TRUE, $4)
+       ON CONFLICT (owner_station, letter) DO UPDATE SET name = EXCLUDED.name, active = TRUE`,
       [ownerKey, chosen, name, maxOrder + 1]
     );
-    _stationSectionsCache.delete(ownerKey);
+    const otherStations = await pool.query(
+      `SELECT DISTINCT owner_station FROM station_sections WHERE owner_station <> $1`,
+      [ownerKey]
+    );
+    for (const row of otherStations.rows) {
+      await pool.query(
+        `INSERT INTO station_sections (owner_station, letter, name, active, sort_order)
+         VALUES ($1, $2, $3, FALSE, $4)
+         ON CONFLICT (owner_station, letter) DO NOTHING`,
+        [row.owner_station, chosen, name, maxOrder + 1]
+      );
+    }
+    _stationSectionsCache.clear();
     const created = (await getStationSectionsForReq(req)).find(x => x.letter === chosen);
+    if (created && !getDb().sections.some(x => x.letter === chosen)) {
+      getDb().sections.push({ letter: chosen, name, active: false, sortOrder: maxOrder + 1 });
+    }
+    // Auto-create a linked item_categories entry so Malkhana Section Fields works right away.
+    try {
+      const catId = `section_${created.letter.toLowerCase()}`;
+      const existingCats = await getItemCategories();
+      if (!existingCats.some(x => x.id === catId)) {
+        await upsertItemCategory({
+          id: catId,
+          label: created.name,
+          sectionLetter: created.letter,
+          fields: [],
+          active: true,
+        });
+      }
+    } catch (catErr) {
+      console.warn('[sections] auto-sync item_category skipped:', catErr?.message || catErr);
+    }
     await auditMm(req, 'section.create', created.letter, `Added Part ${created.letter} (${ownerKey}): "${created.name}"`);
     res.status(201).json(created);
   } catch (e) { next(e); }
@@ -3582,16 +3672,30 @@ app.delete('/api/sections/:letter', async (req, res, next) => {
     const all = await getStationSectionsForReq(req);
     const s = all.find(x => x.letter === letter);
     if (!s) { const e = new Error('section not found'); e.status = 404; throw e; }
-    if (s.count > 0) {
-      const e = new Error(`cannot delete — ${s.count} case(s) still in Part ${letter}. Move or dispose them first.`);
-      e.status = 409; e.payload = { count: s.count, letter }; throw e;
+    // Block deletion if ANY station in the database still has a case in this section.
+    const globalCntRes = await pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM cases WHERE UPPER(TRIM(section)) IN ($1, $2)`,
+      [letter, `PART ${letter}`]
+    );
+    const globalCount = globalCntRes.rows[0]?.cnt || 0;
+    if (globalCount > 0 || s.count > 0) {
+      const cnt = Math.max(globalCount, s.count || 0);
+      const e = new Error(`cannot delete — ${cnt} case(s) still exist in Part ${letter} across stations. Move or dispose them first.`);
+      e.status = 409; e.payload = { count: cnt, letter }; throw e;
     }
     const removedName = s.name;
-    await pool.query(
-      `DELETE FROM station_sections WHERE owner_station = $1 AND letter = $2`,
-      [ownerKey, letter]
-    );
-    _stationSectionsCache.delete(ownerKey);
+    await pool.query(`DELETE FROM station_sections WHERE letter = $1`, [letter]);
+    await pool.query(`DELETE FROM sections WHERE letter = $1`, [letter]).catch(() => {});
+    _stationSectionsCache.clear();
+    // Clean up auto-created empty item_category row if it exists.
+    try {
+      const catId = `section_${letter.toLowerCase()}`;
+      const existingCats = await getItemCategories();
+      const cat = existingCats.find(x => x.id === catId);
+      if (cat && (!Array.isArray(cat.fields) || cat.fields.length === 0)) {
+        await deleteItemCategory(catId);
+      }
+    } catch { /* ignore */ }
     await auditMm(req, 'section.delete', letter, `Removed Part ${letter} (${ownerKey}): "${removedName}"`);
     res.json({ letter, name: removedName, count: 0, deleted: true });
   } catch (e) { next(e); }

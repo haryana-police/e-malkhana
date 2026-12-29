@@ -642,6 +642,10 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (step === 1) {
+      goNext();
+      return;
+    }
     const e1 = validateStep1(); const e2 = validateStep2();
     const all = [...e1, ...e2];
     if (all.length) { setErrors(all); setMsg({ kind: 'error', text: all[0] }); setStep(e1.length ? 1 : 2); return; }
@@ -1199,7 +1203,9 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                           <SearchableSelect
                             value={it.sectionLetter}
                             onChange={val => patchItem(it.localId, { sectionLetter: val })}
-                            options={racks.map(r => ({ value: r.letter, label: `Part ${r.letter} — ${r.name}` }))}
+                            options={racks
+                              .filter(r => r.active !== false)
+                              .map(r => ({ value: r.letter, label: r.name }))}
                             placeholder="— select location —"
                           />
                         </label>

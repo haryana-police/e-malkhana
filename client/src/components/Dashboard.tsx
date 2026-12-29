@@ -155,7 +155,7 @@ export function Dashboard({
       .map(r => ({
         letter: r.letter,
         name: r.name,
-        label: `${r.letter.replace('PART ', '')} · ${r.name}`,
+        label: r.name,
       }));
   }, [racks]);
 

@@ -787,7 +787,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
         <h2 style="margin: 12px 0 4px">${escapeHtml(caseRow.itemType)}</h2>
         <div class="id">${escapeHtml(caseRow.id)}</div>
         <div class="meta">Item ID: ${escapeHtml(caseRow.itemId)}</div>
-        <div class="meta">Section: ${escapeHtml(caseRow.sectionName)} (Part ${escapeHtml((caseRow.section || '').replace('PART ', ''))})</div>
+        <div class="meta">Location: ${escapeHtml(caseRow.sectionName || '—')}</div>
         <div class="meta">Status: ${escapeHtml(caseRow.status)}</div>
         <hr/>
         <button class="no-print" onclick="window.print()">Print</button>
@@ -831,7 +831,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
 
     const step2Rows = `
       <div><span class="k">Category of Item</span><span class="v">${escapeHtml(c.itemType)}</span></div>
-      <div><span class="k">Location</span><span class="v">${escapeHtml(c.sectionName || '—')} (Part ${escapeHtml(sectionLetter(c) || '—')})</span></div>
+      <div><span class="k">Location</span><span class="v">${escapeHtml(c.sectionName || '—')}</span></div>
       <div><span class="k">Quantity</span><span class="v">${escapeHtml(printQty)}</span></div>
       <div class="full"><span class="k">Item Description</span><span class="v">${escapeHtml(cp?.remarks || c.description || '—')}</span></div>
     `;
@@ -1160,11 +1160,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                   <div className="cpd-f-cell">
                     <span className="k">Location</span>
                     <span className="v">
-                      {c.sectionName
-                        ? `${c.sectionName} (${sectionLetter(c) || '—'})`
-                        : sectionLetter(c)
-                          ? `Part ${sectionLetter(c)}`
-                          : '—'}
+                      {c.sectionName || '—'}
                     </span>
                   </div>
                   <div className="cpd-f-cell">
@@ -1859,7 +1855,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                         <SearchableSelect
                           value={edSection}
                           onChange={setEdSection}
-                          options={sections.map(s => ({ value: s.letter, label: `${s.letter} — ${s.name}` }))}
+                          options={sections.map(s => ({ value: s.letter, label: s.name }))}
                           placeholder="— pick a section —"
                           required
                         />
