@@ -7,12 +7,50 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Rajdhani:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&family=Rajdhani:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
+    <style>
+      #boot-loader{--kl-bg:#EFE6C8;--kl-ink:#3B4320;--kl-key:#8C7A3C;position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--kl-bg);font-family:Poppins,sans-serif;margin:0}
+      @media (prefers-color-scheme:dark){#boot-loader{--kl-bg:#23270F;--kl-ink:#EFE6C8;--kl-key:#C3B070}}
+      #boot-loader svg{width:min(90vw,640px);height:auto}
+      #boot-loader p{color:var(--kl-ink);font-weight:700;font-size:clamp(24px,6vw,36px);letter-spacing:3px;margin:12px}
+      #boot-loader i{display:inline-block;font-style:normal;animation:bl-dot .85s ease-in-out infinite}
+      #boot-loader i:nth-child(2){animation-delay:.15s}#boot-loader i:nth-child(3){animation-delay:.3s}
+      @keyframes bl-dot{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-12px)}}
+      @keyframes bl-ring{0%{stroke-dashoffset:100}20.59%,100%{stroke-dashoffset:0}}
+      @keyframes bl-shaft{0%,17.65%{transform:scaleX(0)}58.82%,100%{transform:scaleX(1)}}
+      @keyframes bl-t0{0%,58.82%{transform:scaleY(0)}63.24%{transform:scaleY(1.3)}66.18%,100%{transform:scaleY(1)}}
+      @keyframes bl-t1{0%,63.24%{transform:scaleY(0)}67.65%{transform:scaleY(1.3)}70.59%,100%{transform:scaleY(1)}}
+      @keyframes bl-l0{0%,16.18%{opacity:0;transform:translateY(34px)}22.65%{opacity:1;transform:translateY(-8px)}26.18%,100%{opacity:1;transform:translateY(0)}}
+      @keyframes bl-l1{0%,20%{opacity:0;transform:translateY(34px)}26.47%{opacity:1;transform:translateY(-8px)}30%,100%{opacity:1;transform:translateY(0)}}
+      @keyframes bl-l2{0%,23.82%{opacity:0;transform:translateY(34px)}30.29%{opacity:1;transform:translateY(-8px)}33.82%,100%{opacity:1;transform:translateY(0)}}
+      @keyframes bl-l3{0%,27.65%{opacity:0;transform:translateY(34px)}34.12%{opacity:1;transform:translateY(-8px)}37.65%,100%{opacity:1;transform:translateY(0)}}
+      @keyframes bl-l4{0%,31.47%{opacity:0;transform:translateY(34px)}37.94%{opacity:1;transform:translateY(-8px)}41.47%,100%{opacity:1;transform:translateY(0)}}
+      @keyframes bl-l5{0%,35.29%{opacity:0;transform:translateY(34px)}41.76%{opacity:1;transform:translateY(-8px)}45.29%,100%{opacity:1;transform:translateY(0)}}
+      @keyframes bl-l6{0%,39.12%{opacity:0;transform:translateY(34px)}45.59%{opacity:1;transform:translateY(-8px)}49.12%,100%{opacity:1;transform:translateY(0)}}
+      @keyframes bl-l7{0%,42.94%{opacity:0;transform:translateY(34px)}49.41%{opacity:1;transform:translateY(-8px)}52.94%,100%{opacity:1;transform:translateY(0)}}
+      @keyframes bl-all{0%,89.71%{opacity:1}100%{opacity:0}}
+      @keyframes bl-shine{0%,67.65%{transform:translateX(0)}85.29%,100%{transform:translateX(1100px)}}
+      #boot-loader .ring{stroke-dasharray:100;animation:bl-ring 3.4s linear infinite}
+      #boot-loader .shaft{transform-origin:236px 0;animation:bl-shaft 3.4s linear infinite}
+      #boot-loader .t0{transform-origin:0 324px;animation:bl-t0 3.4s linear infinite}
+      #boot-loader .t1{transform-origin:0 324px;animation:bl-t1 3.4s linear infinite}
+      #boot-loader .l0{animation:bl-l0 3.4s linear infinite}#boot-loader .l1{animation:bl-l1 3.4s linear infinite}
+      #boot-loader .l2{animation:bl-l2 3.4s linear infinite}#boot-loader .l3{animation:bl-l3 3.4s linear infinite}
+      #boot-loader .l4{animation:bl-l4 3.4s linear infinite}#boot-loader .l5{animation:bl-l5 3.4s linear infinite}
+      #boot-loader .l6{animation:bl-l6 3.4s linear infinite}#boot-loader .l7{animation:bl-l7 3.4s linear infinite}
+      #boot-loader .all{animation:bl-all 3.4s linear infinite}#boot-loader .shine{animation:bl-shine 3.4s linear infinite}
+      #boot-loader .key{fill:var(--kl-key)}#boot-loader .l{fill:var(--kl-ink)}
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="boot-loader" role="status" aria-label="Loading e-Malkhana">
+        <svg viewBox="60 100 948 320" xmlns="http://www.w3.org/2000/svg"><g class="all"><rect x="236" y="291" width="644" height="34" style="fill:var(--kl-key);opacity:.18"/><rect class="key shaft" x="236" y="291" width="644" height="34"/><rect class="key t0" x="776" y="324" width="30" height="28"/><rect class="key t1" x="840" y="324" width="34" height="42"/><clipPath id="bl-c"><rect x="236" y="291" width="644" height="34"/></clipPath><g clip-path="url(#bl-c)"><path class="shine" d="M150 280H190L160 340H120Z" fill="#fff" opacity=".55"/></g><path class="ring" pathLength="100" d="M255 293A78 78 0 1 1 268 250H122" fill="none" stroke="var(--kl-key)" stroke-width="34" stroke-linejoin="round"/><g class="l l0"><path transform="translate(300.0 270) scale(0.128 -0.128)" d="M857 702V0H686V421L529 0H391L233 422V0H62V702H264L461 216L656 702Z"/></g><g class="l l1"><path transform="translate(417.5 270) scale(0.128 -0.128)" d="M274 566Q333 566 377.5 542.0Q422 518 446 479V558H617V0H446V79Q421 40 376.5 16.0Q332 -8 273 -8Q205 -8 149.0 27.5Q93 63 60.5 128.5Q28 194 28 280Q28 366 60.5 431.0Q93 496 149.0 531.0Q205 566 274 566ZM324 417Q273 417 237.5 380.5Q202 344 202 280Q202 216 237.5 178.5Q273 141 324 141Q375 141 410.5 178.0Q446 215 446 279Q446 343 410.5 380.0Q375 417 324 417Z"/></g><g class="l l2"><path transform="translate(504.4 270) scale(0.128 -0.128)" d="M233 740V0H62V740Z"/></g><g class="l l3"><path transform="translate(542.2 270) scale(0.128 -0.128)" d="M403 0 233 234V0H62V740H233V331L402 558H613L381 278L615 0Z"/></g><g class="l l4"><path transform="translate(621.3 270) scale(0.128 -0.128)" d="M617 326V0H447V303Q447 359 418.0 390.0Q389 421 340 421Q291 421 262.0 390.0Q233 359 233 303V0H62V740H233V483Q259 520 304.0 542.0Q349 564 405 564Q501 564 559.0 500.5Q617 437 617 326Z"/></g><g class="l l5"><path transform="translate(707.6 270) scale(0.128 -0.128)" d="M274 566Q333 566 377.5 542.0Q422 518 446 479V558H617V0H446V79Q421 40 376.5 16.0Q332 -8 273 -8Q205 -8 149.0 27.5Q93 63 60.5 128.5Q28 194 28 280Q28 366 60.5 431.0Q93 496 149.0 531.0Q205 566 274 566ZM324 417Q273 417 237.5 380.5Q202 344 202 280Q202 216 237.5 178.5Q273 141 324 141Q375 141 410.5 178.0Q446 215 446 279Q446 343 410.5 380.0Q375 417 324 417Z"/></g><g class="l l6"><path transform="translate(794.5 270) scale(0.128 -0.128)" d="M617 326V0H447V303Q447 359 418.0 390.0Q389 421 340 421Q291 421 262.0 390.0Q233 359 233 303V0H62V740H233V484Q259 521 303.0 542.5Q347 564 402 564Q500 564 558.5 500.5Q617 437 617 326Z"/></g><g class="l l7"><path transform="translate(880.7 270) scale(0.128 -0.128)" d="M274 566Q333 566 377.5 542.0Q422 518 446 479V558H617V0H446V79Q421 40 376.5 16.0Q332 -8 273 -8Q205 -8 149.0 27.5Q93 63 60.5 128.5Q28 194 28 280Q28 366 60.5 431.0Q93 496 149.0 531.0Q205 566 274 566ZM324 417Q273 417 237.5 380.5Q202 344 202 280Q202 216 237.5 178.5Q273 141 324 141Q375 141 410.5 178.0Q446 215 446 279Q446 343 410.5 380.0Q375 417 324 417Z"/></g></g></svg>
+        <p>Loading<i>.</i><i>.</i><i>.</i></p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

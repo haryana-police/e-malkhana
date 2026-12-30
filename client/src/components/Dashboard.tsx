@@ -328,8 +328,13 @@ export function Dashboard({
 
   return (
     <div className="view active" id="view-dashboard">
-      <div className="page-head">
-        <h1>Malkhana Dashboard</h1>
+      <div className="page-head dash-page-head">
+        <div className="dash-head-title-block">
+          <h1>Malkhana Dashboard</h1>
+          {(user?.station || stats.station) && (
+            <p className="dash-head-sub">{user?.station || stats.station} · Digital Case Property Register</p>
+          )}
+        </div>
         {(user?.station || stats.station || user?.designation) && (() => {
           const fullStation = user?.station || stats.station || '';
           const shortStation = shortStationLabel(fullStation);
@@ -346,21 +351,15 @@ export function Dashboard({
             <div className="desk-anchor" ref={deskRef}>
               <button
                 type="button"
-                className={`desk-pill${deskOpen ? ' open' : ''}`}
+                className={`desk-pill desk-pill--user${deskOpen ? ' open' : ''}`}
                 onClick={() => setDeskOpen(v => !v)}
                 aria-expanded={deskOpen}
                 aria-haspopup="menu"
                 title={user ? `Active desk: ${user.name} · ${fullStation}` : fullStation}
               >
-                <span className="desk-dot" aria-hidden="true" />
-                {roleShort && (
-                  <>
-                    <span className="desk-pill-role">{roleShort}</span>
-                    <span className="desk-pill-sep" aria-hidden="true">·</span>
-                  </>
-                )}
-                <span className="desk-pill-label">{shortStation}</span>
-                <span className="desk-chev" aria-hidden="true">▾</span>
+                <span className="desk-live-dot" aria-hidden="true" />
+                <span className="desk-pill-label">{user?.name || shortStation}</span>
+                {roleShort && <span className="desk-role-tag">{roleShort}</span>}
               </button>
 
               {deskOpen && (
@@ -445,12 +444,13 @@ export function Dashboard({
           <button
             key={t.id}
             type="button"
-            className={`stat-tile clickable${t.urgent ? ' urgent' : ''}`}
+            data-tile={t.id}
+            className="stat-tile clickable"
             title={t.hint}
             onClick={() => onStatClick(t.id)}
           >
             <div className="label">{t.label}</div>
-            <div className={`value${t.urgent ? ' urgent' : ''}`}>{t.value}</div>
+            <div className="value">{t.value}</div>
             <div className="foot">{t.foot}</div>
             <div className="stat-tile-arrow" aria-hidden="true">→</div>
           </button>

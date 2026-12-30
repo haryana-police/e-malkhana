@@ -25,6 +25,7 @@ import { SectionsManagerModal } from './components/SectionsManagerModal';
 import { ItemTypeManagerModal } from './components/ItemTypeManagerModal';
 import { Footer } from './components/Footer';
 import { CasePropertyDetail } from './components/CasePropertyDetail';
+import { KeyLoader } from './components/KeyLoader';
 
 interface BootData {
   officer: { initials: string; name: string; rank: string };
@@ -183,6 +184,19 @@ export default function App() {
   useEffect(() => { setView(pathToView(location.pathname)); }, [location.pathname]);
   const [data, setData] = useState<BootData | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  useEffect(() => {
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
 
   const [tagCase, setTagCase]     = useState<CaseRow | null>(null);
   const [tlFir, setTlFir]         = useState<string | null>(null);
@@ -425,9 +439,14 @@ export default function App() {
     }
   }
 
+  // -------- gate: offline -> show centered key loader --------
+  if (!isOnline) {
+    return <KeyLoader offline />;
+  }
+
   // -------- gate: not authed -> show login --------
   if (!authChecked) {
-    return <div style={{ padding: 40, color: 'var(--slate-soft)' }}>Loading…</div>;
+    return <KeyLoader />;
   }
   if (!user) {
     return <Login onLogin={handleLogin} sessionExpired={sessionExpired} />;
@@ -442,7 +461,7 @@ export default function App() {
     );
   }
   if (!data) {
-    return <div style={{ padding: 40, color: 'var(--slate-soft)' }}>Loading e-Malkhana…</div>;
+    return <KeyLoader />;
   }
 
   return (

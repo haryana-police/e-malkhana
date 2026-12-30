@@ -24,17 +24,70 @@ interface Props {
   onLocationsRoute?: boolean;
 }
 
-const navItems: { view: ViewName; label: string; icon: string; desc: string }[] = [
-  { view: 'dashboard',     label: 'Case Property',        icon: '📦', desc: 'Registered FIR / DD property & evidence' },
-  { view: 'templates',     label: 'Templates',            icon: '📝', desc: 'Fill-in-the-blank receipt & form sheets' },
-  { view: 'alerts',        label: 'Alerts & Compliance',  icon: '🔔', desc: 'Overdue / threshold & compliance flags' },
+// Exact monochrome line SVG icons matching the Khaki & Deep Olive theme.
+const svgProps = {
+  width: 20,
+  height: 20,
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.8,
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+  'aria-hidden': true,
+};
+
+const Icons = {
+  dashboard: (
+    <svg {...svgProps}>
+      <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+      <path d="m3.3 7 8.7 5 8.7-5" />
+      <path d="M12 22V12" />
+    </svg>
+  ),
+  templates: (
+    <svg {...svgProps}>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+      <path d="M14 2v6h6" />
+      <path d="M8 13h8" />
+      <path d="M8 17h5" />
+    </svg>
+  ),
+  alerts: (
+    <svg {...svgProps}>
+      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+    </svg>
+  ),
+  sections: (
+    <svg {...svgProps}>
+      <rect x="4" y="3" width="16" height="18" rx="2" />
+      <path d="M4 12h16" />
+      <path d="M10 7.5h4" />
+      <path d="M10 16.5h4" />
+    </svg>
+  ),
+  settings: (
+    <svg {...svgProps}>
+      <path d="M4 8h16" />
+      <path d="m17 5 3 3-3 3" />
+      <path d="M20 16H4" />
+      <path d="m7 13-3 3 3 3" />
+    </svg>
+  ),
+};
+
+const navItems: { view: ViewName; label: string; icon: JSX.Element; desc: string }[] = [
+  { view: 'dashboard',     label: 'Case Property',        icon: Icons.dashboard, desc: 'Registered FIR / DD property & evidence' },
+  { view: 'templates',     label: 'Templates',            icon: Icons.templates, desc: 'Fill-in-the-blank receipt & form sheets' },
+  { view: 'alerts',        label: 'Alerts & Compliance',  icon: Icons.alerts,    desc: 'Overdue / threshold & compliance flags' },
 ];
 
 // Icon glyphs used by the collapsed mini-rail (desktop only).
-const navIcons: Record<string, string> = {
-  dashboard: '📦',
-  templates: '📝',
-  alerts:    '🔔',
+const navIcons: Record<string, JSX.Element> = {
+  dashboard: Icons.dashboard,
+  templates: Icons.templates,
+  alerts:    Icons.alerts,
 };
 
 export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, onOpenSettingsFull, onOpenSectionsManager, onOpenSectionsManagerPage, onOpenLocationsPage, onLocationsRoute, onOpenItemTypeManager, activeSection, onSectionFilter, user, onLogout, mobileOpen, onCloseMobile, onSettingsRoute }: Props) {
@@ -153,7 +206,7 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
               key={item.view}
               type="button"
               data-view={item.view}
-              className={`rail-btn rail-nav${active === item.view ? ' active' : ''}`}
+              className={`rail-btn rail-nav${!onLocationsRoute && !onSettingsRoute && active === item.view ? ' active' : ''}`}
               title={`${item.label} — ${item.desc}`}
               onClick={() => { onNav(item.view); onSectionFilter(null); }}
             >
@@ -172,7 +225,7 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
             title="Malkhana Sections"
             onClick={() => { if (onOpenLocationsPage) onOpenLocationsPage(); else { setLocOpen(true); setHoverOpen(true); } collapseAfterNav(); }}
           >
-            <span aria-hidden="true">🗄</span>
+            {Icons.sections}
           </button>
           <button
             type="button"
@@ -180,7 +233,7 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
             title="System Settings"
             onClick={() => { onOpenSettingsFull(); collapseAfterNav(); }}
           >
-            <span aria-hidden="true">⚙</span>
+            {Icons.settings}
           </button>
         </div>
 
@@ -197,7 +250,7 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
               className="rail-btn rail-logout"
               title={`Sign out ${user.id}`}
               onClick={onLogout}
-            >⎋</button>
+            >Sign out</button>
           )}
         </div>
       </div>
@@ -213,9 +266,9 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
     <>
       {isHoverOverlay && <div className="sidebar-rail-spacer" aria-hidden="true" />}
       <div className={rootClass} onMouseEnter={onRailEnter} onMouseLeave={onRailLeave}>
-      <div>
+      <div className="sidebar-top-group">
         <div
-          className="sidebar-brand"
+          className="sidebar-brand sidebar-brand--clean"
           role="button"
           tabIndex={0}
           onClick={() => { onNav('dashboard'); onSectionFilter(null); collapseAfterNav(); }}
@@ -224,101 +277,79 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
         >
           <div className="sidebar-brand-emblem"><img src={hpLogo} alt="Haryana Police" className="hp-emblem-img" /></div>
           <div className="sidebar-brand-text">
-            <div className="sidebar-brand-eyebrow">Haryana Police · Digital Records</div>
             <div className="sidebar-brand-title">e-Malkhana</div>
+            <div className="sidebar-brand-sub">Haryana Police</div>
           </div>
+          {onCloseMobile && (
+            <button
+              type="button"
+              className="sidebar-close-btn"
+              onClick={e => { e.stopPropagation(); onCloseMobile(); }}
+              aria-label="Close navigation"
+              title="Close"
+              style={{ marginLeft: 'auto' }}
+            >×</button>
+          )}
         </div>
 
-        <div className="side-section-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span>Navigate</span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {onCloseMobile && (
-              <button
-                type="button"
-                className="sidebar-close-btn"
-                onClick={onCloseMobile}
-                aria-label="Close navigation"
-                title="Close"
-              >×</button>
-            )}
-          </span>
-        </div>
-        <div className="nav-list">
+        <div className="nav-list nav-list--clean">
           {navItems.map(item => {
             const isActive = !onLocationsRoute && !onSettingsRoute && active === item.view;
             return (
               <button
                 type="button"
                 key={item.view}
-                className={`nav-item${isActive ? ' active' : ''}`}
+                className={`nav-item nav-item--clean${isActive ? ' active' : ''}`}
                 data-view={item.view}
                 onClick={() => { onNav(item.view); onSectionFilter(null); collapseAfterNav(); }}
               >
-                <span className="nav-active-bar" aria-hidden="true" />
                 <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-                <span className="nav-text">
-                  <span className="nav-label">{item.label}</span>
-                  <span className="nav-desc">{item.desc}</span>
-                </span>
+                <span className="nav-label">{item.label}</span>
               </button>
             );
           })}
 
           <button
             type="button"
-            className={`nav-item${onLocationsRoute ? ' active' : ''}`}
+            className={`nav-item nav-item--clean${onLocationsRoute ? ' active' : ''}`}
             data-view="locations"
             aria-current={onLocationsRoute ? 'page' : undefined}
             onClick={() => { if (onOpenLocationsPage) onOpenLocationsPage(); else setLocOpen(o => !o); collapseAfterNav(); }}
           >
-            <span className="nav-active-bar" aria-hidden="true" />
-            <span className="nav-icon" aria-hidden="true">🗄</span>
-            <span className="nav-text">
-              <span className="nav-label">Malkhana Sections</span>
-              <span className="nav-desc">Racks, items &amp; quantities</span>
-            </span>
+            <span className="nav-icon" aria-hidden="true">{Icons.sections}</span>
+            <span className="nav-label">Malkhana Sections</span>
           </button>
 
           <button
             type="button"
-            className={`nav-item${onSettingsRoute ? ' active' : ''}`}
+            className={`nav-item nav-item--clean${onSettingsRoute ? ' active' : ''}`}
             data-view="settings"
             aria-current={onSettingsRoute ? 'page' : undefined}
             onClick={() => { onOpenSettingsFull(); collapseAfterNav(); }}
           >
-            <span className="nav-active-bar" aria-hidden="true" />
-            <span className="nav-icon" aria-hidden="true">⚙</span>
-            <span className="nav-text">
-              <span className="nav-label">System Settings</span>
-              <span className="nav-desc">Backup, log &amp; config</span>
-            </span>
+            <span className="nav-icon" aria-hidden="true">{Icons.settings}</span>
+            <span className="nav-label">System Settings</span>
           </button>
         </div>
       </div>
 
-      <div className="sidebar-footer-slot">
+      <div className="sidebar-footer-slot sidebar-footer-slot--clean">
         {user && (
-          <div className="sidebar-user-chip" title={user.station || undefined}>
-            <div className="sidebar-user-avatar">{expandedInitials}</div>
-            <div className="sidebar-user-meta">
-              <div className="sidebar-user-name">{user.name}</div>
-              {expandedRoleText && <div className="sidebar-user-rank">{expandedRoleText}</div>}
+          <div className="sidebar-footer-user" title={user.station || undefined}>
+            <div className="sidebar-footer-name">{user.name}</div>
+            <div className="sidebar-footer-sub">
+              {[user.rank || user.designation, user.id].filter(Boolean).join(', ')}
             </div>
           </div>
         )}
         {user && onLogout && (
           <button
-            className="sidebar-logout-btn"
+            type="button"
+            className="sidebar-footer-signout"
             onClick={onLogout}
             title={`Sign out ${user.id}`}
             aria-label="Sign out"
-          >
-            <span className="sidebar-logout-icon" aria-hidden="true">⎋</span>
-            <span className="sidebar-logout-text">
-              <span className="lbl">Sign out</span>
-              <span className="desc">End session · {user.id}</span>
-            </span>
-          </button>
+          >Sign out</button>
         )}
       </div>
     </div>
