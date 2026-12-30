@@ -773,24 +773,53 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
   // ============================================================
   function printTag() {
     if (!qrUrl || !caseRow) return;
-    const w = window.open('', '_blank', 'width=400,height=600');
+    const wSize = 440, hSize = 620;
+    const left = Math.max(0, Math.round((window.screen.availWidth - wSize) / 2));
+    const top = Math.max(0, Math.round((window.screen.availHeight - hSize) / 2));
+    const w = window.open('', '_blank', `width=${wSize},height=${hSize},left=${left},top=${top},resizable=yes,scrollbars=yes`);
     if (!w) return;
     w.document.write(`<!doctype html><html><head><title>Tag · ${escapeHtml(caseRow.id)}</title>
       <style>
-        body{ font-family: 'IBM Plex Sans', sans-serif; padding: 24px; text-align: center; }
-        .id{ font-family: 'IBM Plex Mono', monospace; font-size: 14px; }
-        .meta{ font-size: 12px; color: #444; }
-        img{ width: 280px; height: 280px; border: 6px solid #14243D; }
-        @media print { .no-print{ display:none } }
+        *{ box-sizing: border-box; }
+        html, body{ margin: 0; padding: 0; min-height: 100%; background: #e9e4d8; font-family: 'IBM Plex Sans', 'Segoe UI', Arial, sans-serif; color: #14243D; display: flex; align-items: center; justify-content: center; }
+        .tag-card{ width: 360px; max-width: calc(100vw - 32px); margin: 20px auto; background: #FAF7EE; border: 2px solid #14243D; border-radius: 12px; overflow: hidden; box-shadow: 0 12px 30px rgba(20,36,61,0.18); text-align: center; }
+        .tag-head{ background: #14243D; color: #fff; padding: 12px 16px; }
+        .tag-head .org{ font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.8; }
+        .tag-head .sys{ font-size: 18px; font-weight: 700; margin-top: 2px; }
+        .tag-body{ padding: 18px 20px 20px; }
+        img{ width: 230px; height: 230px; border: 5px solid #14243D; border-radius: 6px; background: #fff; padding: 6px; display: block; margin: 0 auto; }
+        h2{ margin: 14px 0 6px; font-size: 17px; line-height: 1.25; }
+        .id{ display: inline-block; font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 700; background: #FDF3D7; border: 1px solid #C89A2A; color: #14243D; padding: 4px 10px; border-radius: 6px; margin: 4px 0 8px; }
+        .meta{ font-size: 12.5px; color: #4F6079; margin-top: 3px; }
+        .status{ display: inline-block; margin-top: 10px; padding: 3px 10px; border-radius: 999px; background: #E6ECF2; color: #14243D; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+        .no-print{ margin-top: 16px; display: flex; justify-content: center; gap: 8px; }
+        .no-print button{ padding: 8px 18px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; border: 1px solid #14243D; }
+        .no-print .primary{ background: #14243D; color: #fff; }
+        .no-print .ghost{ background: #fff; color: #14243D; }
+        @media print {
+          html, body{ background: #fff; display: block; }
+          .tag-card{ margin: 0 auto; box-shadow: none; }
+          .no-print{ display: none; }
+        }
       </style></head><body>
-        <img src="${qrUrl}" />
-        <h2 style="margin: 12px 0 4px">${escapeHtml(caseRow.itemType)}</h2>
-        <div class="id">${escapeHtml(caseRow.id)}</div>
-        <div class="meta">Item ID: ${escapeHtml(caseRow.itemId)}</div>
-        <div class="meta">Location: ${escapeHtml(caseRow.sectionName || '—')}</div>
-        <div class="meta">Status: ${escapeHtml(caseRow.status)}</div>
-        <hr/>
-        <button class="no-print" onclick="window.print()">Print</button>
+        <div class="tag-card">
+          <div class="tag-head">
+            <div class="org">Haryana Police · Digital Records</div>
+            <div class="sys">e-Malkhana QR Tag</div>
+          </div>
+          <div class="tag-body">
+            <img src="${qrUrl}" />
+            <h2>${escapeHtml(caseRow.itemType)}</h2>
+            <div class="id">${escapeHtml(caseRow.itemId || caseRow.id)}</div>
+            <div class="meta">${escapeHtml(caseRow.id)}</div>
+            <div class="meta">Location: ${escapeHtml(caseRow.sectionName || '—')}</div>
+            <div class="status">${escapeHtml(caseRow.status)}</div>
+            <div class="no-print">
+              <button class="primary" onclick="window.print()">🖨 Print Tag</button>
+              <button class="ghost" onclick="window.close()">Close</button>
+            </div>
+          </div>
+        </div>
       </body></html>`);
     w.document.close();
   }
@@ -848,9 +877,9 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
     const html = `<!doctype html><html><head><title>Case Detail · ${escapeHtml(c.id)}</title>
       <style>
         @page { size: A4; margin: 14mm; }
-        html, body { height: 100%; }
-        body  { font-family: 'IBM Plex Sans', 'Segoe UI', Arial, sans-serif; color: #14243D; margin: 0; background: #FAF7EE; }
-        .sheet { min-height: 269mm; display: flex; flex-direction: column; box-sizing: border-box; }
+        html, body { min-height: 100%; }
+        body  { font-family: 'IBM Plex Sans', 'Segoe UI', Arial, sans-serif; color: #14243D; margin: 0; padding: 18px 16px 32px; background: #e9e4d8; box-sizing: border-box; }
+        .sheet { width: 100%; max-width: 210mm; min-height: 269mm; margin: 0 auto; padding: 14mm; background: #FAF7EE; border: 1px solid #d5c5a1; border-radius: 8px; box-shadow: 0 12px 32px rgba(20,36,61,0.16); display: flex; flex-direction: column; box-sizing: border-box; }
         h1, h2, h3 { font-family: 'Rajdhani', sans-serif; color: #14243D; margin: 0; }
         .dept { background: #14243D; color: #fff; border-radius: 4px; padding: 12px 16px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
         .dept .org { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.8; }
@@ -901,11 +930,24 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
         .sign .col { flex: 1; }
         .sign .line { border-top: 1px solid #14243D; margin-top: 36px; padding-top: 5px; font-size: 11px; color: #4F6079; text-transform: uppercase; letter-spacing: 0.04em; }
         .footer  { display: flex; justify-content: space-between; font-size: 10.5px; color: #4F6079; margin-top: 10px; }
-        .noprint { display: block; text-align: right; margin: 12px 0; }
-        .noprint button { padding: 7px 16px; border: 1px solid #14243D; background: #14243D; color: #fff; border-radius: 3px; cursor: pointer; }
-        @media print { .noprint { display: none; } }
-      <style></style></head><body>
-        <div class="noprint"><button onclick="window.print()">🖨 Print this page</button></div>
+        .noprint { max-width: 210mm; margin: 0 auto 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #fffdf8; border: 1px solid #d5c5a1; border-radius: 8px; padding: 8px 14px; box-sizing: border-box; }
+        .noprint .lbl { font-size: 12.5px; font-weight: 700; color: #14243D; }
+        .noprint .btns { display: flex; gap: 8px; }
+        .noprint button { padding: 7px 16px; border: 1px solid #14243D; background: #14243D; color: #fff; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 12.5px; }
+        .noprint button.ghost { background: #fff; color: #14243D; }
+        @media print {
+          body { background: #fff; padding: 0; }
+          .sheet { max-width: none; margin: 0; padding: 0; border: none; border-radius: 0; box-shadow: none; background: #FAF7EE; }
+          .noprint { display: none; }
+        }
+      </style></head><body>
+        <div class="noprint">
+          <span class="lbl">Case Detail Preview · A4</span>
+          <div class="btns">
+            <button onclick="window.print()">🖨 Print this page</button>
+            <button class="ghost" onclick="window.close()">Close</button>
+          </div>
+        </div>
         <div class="sheet">
         <div class="dept">
           <div>
@@ -975,7 +1017,11 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
         </div>
         </div>
       </body></html>`;
-    const w = window.open('', '_blank', 'width=900,height=1100');
+    const wSize = Math.min(920, window.screen.availWidth - 40);
+    const hSize = Math.min(900, window.screen.availHeight - 40);
+    const left = Math.max(0, Math.round((window.screen.availWidth - wSize) / 2));
+    const top = Math.max(0, Math.round((window.screen.availHeight - hSize) / 2));
+    const w = window.open('', '_blank', `width=${wSize},height=${hSize},left=${left},top=${top},resizable=yes,scrollbars=yes`);
     if (!w) return;
     w.document.write(html);
     w.document.close();
@@ -1456,8 +1502,8 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
 
       {/* Log New Movement */}
       {showLog && createPortal(
-        <div className="overlay open overlay-fs" onClick={e => { if (e.target === e.currentTarget && !logBusy) setShowLog(false); }}>
-          <div className="form-card">
+        <div className="overlay open overlay-center" onClick={e => { if (e.target === e.currentTarget && !logBusy) setShowLog(false); }}>
+          <div className="form-card cpd-center-card cpd-card-md">
             <button type="button" className="tag-close" onClick={() => setShowLog(false)} aria-label="Close">✕</button>
             <h3>
               {logSplitId != null ? 'Log Movement for Split' : 'Log / Edit Movement'} — {c.id}
@@ -1581,8 +1627,8 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
         // the original server URL (read-only).
         const previewPhoto = edPhotoDataUrl === null ? edPhotoOriginalUrl : edPhotoDataUrl;
         return createPortal(
-        <div className="overlay open overlay-fs" onClick={e => { if (e.target === e.currentTarget && !editBusy) setShowEdit(false); }}>
-          <form className="form-card form-card-wide" onSubmit={submitEdit}>
+        <div className="overlay open overlay-center" onClick={e => { if (e.target === e.currentTarget && !editBusy) setShowEdit(false); }}>
+          <form className="form-card form-card-wide cpd-center-card cpd-card-lg" onSubmit={submitEdit}>
             <button type="button" className="tag-close" onClick={() => setShowEdit(false)} aria-label="Close">✕</button>
             <h3>Edit Case Property — {c.id}</h3>
             <div className="sub">{c.itemType} · Current: {c.sectionName} · Current status: {c.status}</div>
@@ -2190,8 +2236,8 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
 
       {/* Delete confirm */}
       {showDelete && createPortal(
-        <div className="overlay open overlay-fs" onClick={e => { if (e.target === e.currentTarget && !deleteBusy) setShowDelete(false); }}>
-          <div className="form-card">
+        <div className="overlay open overlay-center" onClick={e => { if (e.target === e.currentTarget && !deleteBusy) setShowDelete(false); }}>
+          <div className="form-card cpd-center-card cpd-card-sm">
             <button type="button" className="tag-close" onClick={() => setShowDelete(false)} aria-label="Close">✕</button>
             <h3>Delete Case Property</h3>
             <p className="sub">Are you sure you want to delete <strong>{c.itemId}</strong>? This permanently removes the registration record and its movement history. This action cannot be undone.</p>

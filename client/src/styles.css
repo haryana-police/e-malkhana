@@ -1050,6 +1050,11 @@
   position: relative;
   display: inline-block;
 }
+.us-chip-list,
+.us-chip-wrap,
+.us-chip{
+  cursor: pointer;
+}
 .us-chip-group{
   cursor: pointer;
   font-family: inherit;
@@ -11525,6 +11530,46 @@ label.other-station-box{
     padding-right: 8px !important;
     text-align: center !important;
   }
+  /* Mobile scan-bar order: Search bar FIRST, then Filters / Excel / PDF */
+  .scan-bar,
+  #view-dashboard .scan-bar {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px !important;
+    padding: 8px !important;
+  }
+  .scan-bar .scan-bar-filter,
+  #view-dashboard .scan-bar .scan-bar-filter {
+    order: 1 !important;
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 36px !important;
+    font-size: 12.5px !important;
+    padding: 0 10px !important;
+  }
+  .scan-bar .filter-btn,
+  .scan-bar .btn-excel,
+  .scan-bar .btn-pdf,
+  #view-dashboard .scan-bar .filter-btn,
+  #view-dashboard .scan-bar .btn-excel,
+  #view-dashboard .scan-bar .btn-pdf {
+    order: 2 !important;
+    flex: 1 1 0 !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    justify-content: center !important;
+    font-size: 11.5px !important;
+    padding: 0 8px !important;
+  }
+  .scan-bar .rt-pager.rt-pager-inline,
+  #view-dashboard .scan-bar .rt-pager-inline {
+    order: 3 !important;
+    flex: 1 1 100% !important;
+    justify-content: center !important;
+    padding: 4px 0 0 !important;
+  }
 }
 
 /* ============ MANAGE MALKHANA — SINGLE-COLUMN SECTIONS LAYOUT ============ */
@@ -11549,4 +11594,54 @@ label.other-station-box{
   margin-left: auto;
   white-space: nowrap;
   padding-right: 8px;
+}
+
+/* ============ CENTERED CASE-PROPERTY ACTION MODALS ============ */
+.overlay.overlay-center{
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+  background: rgba(14, 40, 65, 0.55);
+  backdrop-filter: blur(2px);
+  overflow-y: auto;
+}
+.overlay.overlay-center > .form-card.cpd-center-card{
+  position: relative;
+  width: 100%;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  margin: auto;
+  border: 2px solid #14243D;
+  border-radius: 12px;
+  background: #FAF7EE;
+  box-shadow: 0 22px 48px rgba(14, 40, 65, 0.30);
+}
+.overlay.overlay-center > .form-card.cpd-card-sm{ max-width: 480px; }
+.overlay.overlay-center > .form-card.cpd-card-md{ max-width: 620px; }
+.overlay.overlay-center > .form-card.cpd-card-lg{ max-width: 820px; }
+.overlay.overlay-center > .form-card.cpd-center-card > h3{
+  margin: -24px -24px 16px;
+  padding: 14px 48px 14px 20px;
+  background: #14243D;
+  color: #fff;
+  font-size: 16px;
+  border-bottom: 3px solid #c89a2a;
+}
+.overlay.overlay-center > .form-card.cpd-center-card > .tag-close{
+  top: 11px;
+  right: 12px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+.overlay.overlay-center > .form-card.cpd-center-card > .tag-close:hover{
+  background: rgba(255, 255, 255, 0.26);
+}
+@media (max-width: 640px){
+  .overlay.overlay-center{ padding: 10px; }
+  .overlay.overlay-center > .form-card.cpd-center-card{
+    max-height: calc(100vh - 20px);
+    border-radius: 10px;
+  }
 }

@@ -133,11 +133,11 @@ export function SplitModal({ caseId, totalQuantity, existingSplits = [], onCance
 
   return createPortal(
     <div
-      className="overlay open overlay-fs"
+      className="overlay open overlay-center"
       style={{ zIndex: 1200 }}
       onClick={e => { if (e.target === e.currentTarget && !busy) onCancel(); }}
     >
-      <div className="form-card split-modal-card">
+      <div className="form-card split-modal-card cpd-center-card cpd-card-md">
         <button type="button" className="tag-close" onClick={() => !busy && onCancel()} aria-label="Close">✕</button>
         <h3>Split Seized Item — {caseId}</h3>
         <div className="sub">

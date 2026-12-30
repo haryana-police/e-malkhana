@@ -264,8 +264,9 @@ function SectionChipsCell({ chips, caseKey }: { chips: { code: string; title: st
       const popWidth = 265;
       const left = Math.max(10, Math.min(rect.left, window.innerWidth - popWidth - 10));
       const groupsCount = groupChipsByAct(chips).length;
-      const estHeight = Math.min(260, 48 + Math.max(chips.length, groupsCount) * 28);
-      const openUp = rect.bottom + estHeight + 12 > window.innerHeight && rect.top > estHeight;
+      const estHeight = Math.min(260, 46 + groupsCount * 28);
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openUp = spaceBelow < estHeight + 12 && rect.top > estHeight + 12;
       setPos({
         top: openUp ? Math.max(10, rect.top - estHeight - 6) : rect.bottom + 6,
         left,
@@ -794,27 +795,6 @@ export function RegisterTable({
           onChange={e => setTextFilter(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && textFilter.trim() && onOpenScan) onOpenScan(); }}
         />
-        <button
-          type="button"
-          className="search-btn"
-          onClick={() => {
-            const el = filterInputRef.current;
-            if (el) {
-              el.focus();
-              el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-            }
-            // Reset pager to page 1 so the search result is always shown
-            // from the top, even when the user was deep in pagination.
-            setPage(1);
-          }}
-          title="Search"
-          aria-label="Search"
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7" />
-            <line x1="20" y1="20" x2="16.2" y2="16.2" />
-          </svg>
-        </button>
         {filterButton}
         {onDownloadReport && (
           <button

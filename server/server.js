@@ -274,10 +274,14 @@ function resolveCaseId(raw) {
   let hit = all.find(c => c.id === norm || c.id === q);
   if (hit) return { case: hit, suggestions: [] };
 
-  // 1b) case-insensitive
+  // 1b) case-insensitive (also match Malkhana No. / itemId printed on QR tags)
   const normL = norm.toLowerCase();
   const qL = q.toLowerCase();
-  hit = all.find(c => c.id.toLowerCase() === normL || c.id.toLowerCase() === qL);
+  hit = all.find(c =>
+    c.id.toLowerCase() === normL
+    || c.id.toLowerCase() === qL
+    || (c.itemId && String(c.itemId).toLowerCase() === qL)
+  );
   if (hit) return { case: hit, suggestions: [] };
 
   // 2) loose keyword match:
