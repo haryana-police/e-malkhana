@@ -470,6 +470,18 @@ export const api = {
       send<{ ok: boolean; deleted?: string; error?: string }>('DELETE', `/v1/system/backups/${encodeURIComponent(filename)}`, {}),
     systemBackupRestore: (filename: string) =>
       send<{ success: boolean; filename?: string; error?: string | null }>('POST', '/v1/system/restore', { filename }),
+    systemBackupUploadToDrive: (filename?: string) =>
+      send<{
+        ok: boolean;
+        synced?: boolean;
+        filename?: string;
+        fileId?: string;
+        fileName?: string;
+        webViewLink?: string | null;
+        provider?: string;
+        error?: string;
+        reason?: string;
+      }>('POST', '/v1/system/backups/upload-drive', filename ? { filename } : {}),
     systemBackupGdriveLatest: async () => {
       const res = await fetch(`${base}/v1/system/backups/gdrive/latest`, {
         headers: { 'x-mm-id': resolveMmId() },

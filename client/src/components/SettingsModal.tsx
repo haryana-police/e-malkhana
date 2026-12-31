@@ -598,6 +598,7 @@ function BackupTabContent(_props: {
   const [backups, setBackups] = useState<{ filename: string; size: number; createdAt: string }[]>([]);
   const [listLoading, setListLoading] = useState(false);
   const [backupRunning, setBackupRunning] = useState(false);
+  const [driveUploading, setDriveUploading] = useState(false);
   const [gdriveBusy, setGdriveBusy] = useState(false);
   const [busyFile, setBusyFile] = useState<string | null>(null);
   const [toast, setToast] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
@@ -753,6 +754,26 @@ function BackupTabContent(_props: {
     }
   }
 
+  async function handleUploadLatestToDrive() {
+    if (!latest) {
+      setToast({ kind: 'error', text: 'No local backup found yet. Click Create Backup Now first.' });
+      return;
+    }
+    setDriveUploading(true); setToast(null);
+    try {
+      const r = await api.systemBackupUploadToDrive(latest.filename);
+      if (!r.ok || !r.synced) {
+        setToast({ kind: 'error', text: r.error || r.reason || 'Google Drive upload failed.' });
+      } else {
+        setToast({ kind: 'ok', text: `Uploaded to Google Drive: ${r.fileName || r.filename || latest.filename}` });
+      }
+    } catch (e) {
+      setToast({ kind: 'error', text: (e as Error).message });
+    } finally {
+      setDriveUploading(false);
+    }
+  }
+
   async function pullFromGdrive() {
     setGdriveBusy(true); setToast(null);
     try {
@@ -845,11 +866,20 @@ function BackupTabContent(_props: {
           </a>
           <button
             type="button"
-            className="btn ss5-btn-sm"
+            className="btn ghost ss5-btn-sm"
             onClick={createBackupNow}
             disabled={backupRunning}
           >
             {backupRunning ? 'Creating…' : '▶ Create Backup Now'}
+          </button>
+          <button
+            type="button"
+            className="btn ghost ss5-btn-sm"
+            onClick={handleUploadLatestToDrive}
+            disabled={driveUploading || backupRunning || !latest}
+            title={latest ? `Upload ${latest.filename} to Google Drive` : 'Create a backup first'}
+          >
+            {driveUploading ? 'Uploading…' : '☁ Upload to Drive'}
           </button>
         </div>
       </div>
@@ -927,7 +957,7 @@ function BackupTabContent(_props: {
                 color: 'var(--ink-navy)',
               }}
             />
-            <button type="button" className="btn ss5-btn-sm" onClick={saveSchedule} disabled={schedBusy}>
+            <button type="button" className="btn ghost ss5-btn-sm" onClick={saveSchedule} disabled={schedBusy}>
               {schedBusy ? 'Saving…' : 'Set Schedule'}
             </button>
           </div>
@@ -951,7 +981,7 @@ function BackupTabContent(_props: {
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <button
               type="button"
-              className="btn ss5-btn-sm"
+              className="btn ghost ss5-btn-sm"
               onClick={createBackupNow}
               disabled={backupRunning}
             >
@@ -971,11 +1001,6 @@ function BackupTabContent(_props: {
               className="btn ghost ss5-btn-sm"
               onClick={pullFromGdrive}
               disabled={gdriveBusy}
-              style={{
-                background: '#eef4fc',
-                borderColor: '#c6d8fa',
-                color: '#1a3b7c',
-              }}
             >
               {gdriveBusy ? 'Pulling from GDrive…' : '☁ Pull latest backup from GDrive'}
             </button>

@@ -5,7 +5,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getDb } from '../store.js';
-import { getBackupDir, getGoogleDriveClient, runBackup } from '../scripts/db-backup.js';
+import { getBackupDir, getGoogleDriveClient, runBackup, uploadToDrive } from '../scripts/db-backup.js';
 import { runRestore } from '../scripts/db-restore.js';
 import {
   getBackupSchedule,
@@ -203,6 +203,34 @@ router.delete('/backups/:filename', (req, res, next) => {
     }
     fs.unlinkSync(fullPath);
     res.json({ ok: true, deleted: filename });
+  } catch (e) { next(e); }
+});
+
+// 9b. POST /api/v1/system/backups/upload-drive — upload specified (or latest) local backup to Google Drive
+router.post('/backups/upload-drive', async (req, res, next) => {
+  try {
+    let targetFile = String(req.body?.filename || '').trim();
+    if (!targetFile) {
+      const dir = getBackupDir();
+      const files = fs.readdirSync(dir)
+        .filter(f => /\.(sql|sql\.gz)$/i.test(f))
+        .map(filename => ({ filename, mtimeMs: fs.statSync(path.join(dir, filename)).mtimeMs }))
+        .sort((a, b) => b.mtimeMs - a.mtimeMs);
+      if (files.length === 0) {
+        return res.status(400).json({ ok: false, error: 'No local backup files found. Click "Create Backup Now" first.' });
+      }
+      targetFile = files[0].filename;
+    }
+    const { fullPath, filename } = resolveBackupPath(targetFile);
+    if (!fs.existsSync(fullPath)) {
+      return res.status(404).json({ ok: false, error: 'Backup file not found' });
+    }
+    const result = await uploadToDrive(fullPath, filename);
+    if (!result.synced) {
+      const status = result.skipped ? 400 : 500;
+      return res.status(status).json({ ok: false, filename, ...result, error: result.error || result.reason || 'Google Drive upload failed' });
+    }
+    res.json({ ok: true, filename, ...result });
   } catch (e) { next(e); }
 });
 
