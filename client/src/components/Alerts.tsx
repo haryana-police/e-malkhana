@@ -121,7 +121,7 @@ export function Alerts({ alerts, onOpenSettings, active }: Props) {
         since: extractSince(a.desc),
         limitText: `${limitDays}d`,
         pending: a.days || '—',
-        level: a.level === 'warn' ? 'warn' : 'urgent',
+        level: 'urgent',
       };
     });
   }, [alerts, cfg]);
@@ -195,9 +195,7 @@ export function Alerts({ alerts, onOpenSettings, active }: Props) {
             onChange={e => setLevelFilter(e.target.value as LevelFilter)}
             aria-label="Filter by status"
           >
-            <option value="all">All ({counts.all})</option>
-            <option value="urgent">Overdue ({counts.urgent})</option>
-            <option value="warn">Due ({counts.warn})</option>
+            <option value="all">All Overdue ({counts.all})</option>
           </select>
         </div>
       </div>
@@ -231,8 +229,8 @@ export function Alerts({ alerts, onOpenSettings, active }: Props) {
                 <td className="al-mono al-muted">{r.limitText}</td>
                 <td className={`al-mono al-pending ${r.level === 'urgent' ? 'urgent' : 'warn'}`}>{r.pending}</td>
                 <td className="al-col-status">
-                  <span className={`al-tag ${r.level === 'urgent' ? 'urgent' : 'warn'}`}>
-                    {r.level === 'urgent' ? 'OVERDUE' : 'DUE'}
+                  <span className="al-tag urgent">
+                    OVERDUE
                   </span>
                 </td>
               </tr>

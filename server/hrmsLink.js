@@ -516,9 +516,15 @@ export async function quickLogins() {
         ORDER BY u.name NULLS LAST, p.name`,
       [ids]
     );
-    const out = rows
+    const mapped = rows
       .map(r => ({ ...r, malkhanaRole: malkhanaRoleOf(r.role) }))
-      .filter(r => r.malkhanaRole && r.upc)
+      .filter(r => r.malkhanaRole && r.upc);
+    // Only show SHOs whose station/unit also has an active MM (Malkhana Moharrir).
+    const stationsWithMm = new Set(
+      mapped.filter(r => r.malkhanaRole === 'MM').map(r => r.working_unit_id)
+    );
+    const out = mapped
+      .filter(r => r.malkhanaRole === 'MM' || stationsWithMm.has(r.working_unit_id))
       .map(r => ({
         id: String(r.upc).toUpperCase(),
         name: String(r.name || '').trim() || String(r.upc).toUpperCase(),

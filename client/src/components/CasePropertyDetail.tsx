@@ -1562,6 +1562,19 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
                         })}
                       </select>
                     </label>
+                    {logSplitId == null && (
+                      <div style={{
+                        marginTop: 6,
+                        fontSize: 11.5,
+                        color: '#7a5200',
+                        background: '#fdf3d7',
+                        border: '1px solid #e6c675',
+                        borderRadius: 6,
+                        padding: '5px 9px',
+                      }}>
+                        Note: This updates the <b>main item branch</b>. To move or return a specific split to <b>In Malkhana</b>, select it above.
+                      </div>
+                    )}
                   </div>
 
                   <MovementForm

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
-import type { CaseRow, CaseStatus } from '../types';
+import type { CaseRow, CaseStatus, MovementLogRow, Split } from '../types';
 import { MovementForm, type MovementFormData } from './MovementForm';
 
 interface Props {
@@ -10,10 +10,10 @@ interface Props {
   onChanged: () => void;
 }
 
-// "Transfer" is not a real case status — it's a location-to-location move
-// that leaves the case status unchanged.  We model it as a pseudo-option in
-// the same dropdown so the UI stays a single, familiar control.
-type SelectedStatus = CaseStatus | 'Transfer';
+function splitQtyText(desc?: string | null): string {
+  const m = String(desc || '').match(/Qty:\s*([^·]+)/i);
+  return m ? m[1].trim() : '';
+}
 
 // The forward transitions offered in addition to the Movement Types vocab
 // (used only as a fallback when the server vocab is unreachable).
@@ -30,10 +30,47 @@ const FORWARD: Record<CaseStatus, CaseStatus[]> = {
 export function ChangeStatusModal({ open, caseRow, onClose, onChanged }: Props) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
-  const [fromLocation, setFromLocation] = useState('—');
+  const [splits, setSplits] = useState<Split[]>([]);
+  const [movements, setMovements] = useState<MovementLogRow[]>([]);
+  const [logSplitId, setLogSplitId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!open || !caseRow) {
+      setSplits([]);
+      setMovements([]);
+      setLogSplitId(null);
+      return;
+    }
+    let alive = true;
+    Promise.all([
+      api.splits(caseRow.id).catch(() => [] as Split[]),
+      api.movements(caseRow.id).catch(() => [] as MovementLogRow[]),
+    ]).then(([sp, mv]) => {
+      if (!alive) return;
+      setSplits(Array.isArray(sp) ? sp : []);
+      setMovements(Array.isArray(mv) ? mv : []);
+      setLogSplitId(null);
+    });
+    return () => { alive = false; };
+  }, [open, caseRow?.id]);
+
+  const fromLocation = useMemo(() => {
+    if (!caseRow) return '—';
+    if (logSplitId == null) {
+      const main = movements.filter(m => !m.splitId);
+      return main.length ? main[main.length - 1].toLocation : (caseRow.sectionName || '—');
+    }
+    const branch = movements.filter(m => Number(m.splitId) === Number(logSplitId));
+    return branch.length ? branch[branch.length - 1].toLocation : (caseRow.sectionName || '—');
+  }, [movements, logSplitId, caseRow]);
+
+  const activeSplit = logSplitId != null ? splits.find(s => s.id === logSplitId) : null;
+  const mainQty = (caseRow as any)?.remainingQty || (caseRow as any)?.remainingQuantity || (caseRow as any)?.quantity || '';
+  const activeQtyLabel = activeSplit ? splitQtyText(activeSplit.description) : mainQty;
 
   function reset() {
     setMsg(null);
+    setLogSplitId(null);
   }
 
   async function handleSubmit(data: MovementFormData) {
@@ -52,10 +89,13 @@ export function ChangeStatusModal({ open, caseRow, onClose, onChanged }: Props) 
         purpose: data.purpose,
         docRef: data.docRef,
         setStatus: status as CaseStatus,
+        splitId: logSplitId,
       });
-      const text = isTransfer
-        ? `Transfer logged → ${data.toLocation || 'new location'}. Status set to Transfer.`
-        : `Status changed: ${caseRow.status} → ${status}. Movement logged.`;
+      const text = logSplitId != null
+        ? `Split "${activeSplit?.title || `#${logSplitId}`}" updated → ${status}. Movement logged.`
+        : isTransfer
+          ? `Transfer logged → ${data.toLocation || 'new location'}. Status set to Transfer.`
+          : `Status changed: ${caseRow.status} → ${status}. Movement logged.`;
       setMsg({ kind: 'ok', text });
       onChanged();
       setTimeout(() => { reset(); onClose(); }, 900);
@@ -74,22 +114,61 @@ export function ChangeStatusModal({ open, caseRow, onClose, onChanged }: Props) 
   const initialStatus = forward[0] ?? '';
 
   return (
-    <div className={`overlay${open ? ' open' : ''}`} onClick={e => {
+    <div className={`overlay${open ? ' open overlay-center' : ''}`} onClick={e => {
       if (e.target === e.currentTarget && !busy) { reset(); onClose(); }
     }}>
-      <div className="form-card">
+      <div className="form-card cpd-center-card cpd-card-md">
         <button type="button" className="tag-close" onClick={() => { reset(); onClose(); }} aria-label="Close">✕</button>
-        <h3>Change Status — {caseRow.id}</h3>
+        <h3>{logSplitId != null ? 'Change Status for Split' : 'Change Status'} — {caseRow.id}</h3>
         <div className="sub">
           {caseRow.itemType} &nbsp;·&nbsp; <b>Current status: {caseRow.status}</b> &nbsp;·&nbsp; {caseRow.sectionName}
         </div>
+
+        {splits.length > 0 && (
+          <div className="cpd-log-qty-bar">
+            <label className="cpd-log-qty-label">
+              <span className="cpd-log-qty-k">Select Quantity / Split</span>
+              <select
+                className="cpd-log-qty-select"
+                value={logSplitId != null ? String(logSplitId) : ''}
+                onChange={e => setLogSplitId(e.target.value ? Number(e.target.value) : null)}
+                disabled={busy}
+              >
+                <option value="">Total / Remaining{mainQty ? ` — ${mainQty}` : ''}</option>
+                {splits.map(s => {
+                  const sq = splitQtyText(s.description);
+                  return (
+                    <option key={s.id} value={String(s.id)}>
+                      {s.title}{sq ? ` — ${sq}` : ''}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+            {logSplitId == null && (
+              <div style={{
+                marginTop: 6,
+                fontSize: 11.5,
+                color: '#7a5200',
+                background: '#fdf3d7',
+                border: '1px solid #e6c675',
+                borderRadius: 6,
+                padding: '5px 9px',
+              }}>
+                Note: This updates the <b>main item branch</b>. To move or return a specific split to <b>In Malkhana</b>, select it above.
+              </div>
+            )}
+          </div>
+        )}
 
         <MovementForm
           caseRow={caseRow}
           fromLocation={fromLocation}
           busy={busy}
           requireStatus={false}
-          submitLabel={initialStatus === 'Transfer' ? 'Record transfer' : 'Record movement & change status'}
+          submitLabel={activeQtyLabel
+            ? (initialStatus === 'Transfer' ? `Record transfer (${activeQtyLabel})` : `Record movement (${activeQtyLabel})`)
+            : (initialStatus === 'Transfer' ? 'Record transfer' : 'Record movement & change status')}
           initialStatus={initialStatus}
           onSubmit={handleSubmit}
           onCancel={() => { reset(); onClose(); }}

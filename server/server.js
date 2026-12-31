@@ -663,18 +663,35 @@ function humanTime(iso) {
 
 // =================== alert scan job ===================
 
-function scanAlerts() {
+function computeAlerts() {
   const db = getDb();
-  const cfg = db.alertConfig;
+  const cfg = db.alertConfig || { fslDays: 30, expertDays: 15, courtDays: 30, inspectionCycleDays: 90, lastInspection: '2026-04-05' };
   const out = [];
+  const seenKeys = new Set();
+
+  const inferMoveStatus = (m) => {
+    if (!m) return '';
+    if (m.status) return String(m.status);
+    const hay = `${m.toLocation || ''} ${m.purpose || ''}`;
+    if (/fsl/i.test(hay)) return 'With FSL';
+    if (/court/i.test(hay)) return 'In Court';
+    if (/expert|hospital|viscera/i.test(hay)) return 'Expert Opinion Pending';
+    if (/malkhana/i.test(hay)) return 'In Malkhana';
+    if (/dispos/i.test(hay)) return 'Disposed';
+    return '';
+  };
 
   for (const c of allCases()) {
-    // Helper: push an overdue alert for either the main item or a specific split
+    // Helper: push an overdue alert (deduped by caseId + status + labelSuffix)
     const checkStatusOverdue = (status, sinceIso, toLocation, labelSuffix) => {
       if (!sinceIso) return;
       const days = daysBetween(sinceIso);
       const tag = labelSuffix ? `${c.id} (${labelSuffix})` : c.id;
+      const dedupeKey = `${c.id}|${status}|${labelSuffix || 'main'}`.toLowerCase();
+      if (seenKeys.has(dedupeKey)) return;
+
       if (status === 'With FSL' && days > cfg.fslDays) {
+        seenKeys.add(dedupeKey);
         out.push({
           level: 'urgent',
           title: `${tag} — FSL report pending ${days} days`,
@@ -684,6 +701,7 @@ function scanAlerts() {
           caseId: c.id,
         });
       } else if (status === 'Expert Opinion Pending' && days > cfg.expertDays) {
+        seenKeys.add(dedupeKey);
         out.push({
           level: 'urgent',
           title: `${tag} — Expert opinion pending ${days} days`,
@@ -693,8 +711,9 @@ function scanAlerts() {
           caseId: c.id,
         });
       } else if (status === 'In Court' && days > cfg.courtDays) {
+        seenKeys.add(dedupeKey);
         out.push({
-          level: 'warn',
+          level: 'urgent',
           title: `${tag} — Court order / disposal pending ${days} days`,
           desc:  `In Court since ${String(sinceIso).slice(0,10)}. Threshold: ${cfg.courtDays} days.`,
           days:  `+${days - cfg.courtDays} days over`,
@@ -704,30 +723,50 @@ function scanAlerts() {
       }
     };
 
-    // 1) Check main branch
+    const caseSplits = (db.splits || []).filter(s => s.caseId === c.id || s.itemId === c.id);
     const mainMoves = (db.movements || [])
       .filter(m => m.caseId === c.id && !m.splitId)
       .sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''));
+
+    // 1) Check main branch status (fall back to createdAt when no movement row exists)
+    const isClosed = c.status === 'In Malkhana' || c.status === 'Disposed';
     if (c.status === 'With FSL') {
-      const fslMove = mainMoves.find(m => String(m.toLocation || '').toLowerCase().includes('fsl')) || mainMoves[0];
-      if (fslMove) checkStatusOverdue('With FSL', fslMove.timestamp, fslMove.toLocation, '');
+      const fslMove = mainMoves.find(m => inferMoveStatus(m) === 'With FSL') || mainMoves[0];
+      checkStatusOverdue('With FSL', fslMove?.timestamp || c.createdAt, fslMove?.toLocation || 'FSL', '');
     } else if (c.status === 'Expert Opinion Pending') {
-      const move = mainMoves[0];
-      if (move) checkStatusOverdue('Expert Opinion Pending', move.timestamp, move.toLocation, '');
+      const move = mainMoves.find(m => inferMoveStatus(m) === 'Expert Opinion Pending') || mainMoves[0];
+      checkStatusOverdue('Expert Opinion Pending', move?.timestamp || c.createdAt, move?.toLocation || 'Expert', '');
     } else if (c.status === 'In Court') {
-      const courtMove = mainMoves.find(m => m.status === 'In Court') || mainMoves[0];
+      const courtMove = mainMoves.find(m => inferMoveStatus(m) === 'In Court') || mainMoves[0];
       checkStatusOverdue('In Court', courtMove?.timestamp || c.createdAt, courtMove?.toLocation || 'Court', '');
     }
 
-    // 2) Check every split branch independently using its latest movement
-    const caseSplits = (db.splits || []).filter(s => s.caseId === c.id || s.itemId === c.id);
+    // 2) Safety net for cases with unlinked multi-destination movements (splitId: null)
+    //    If not globally returned/disposed, check each distinct active status logged on unlinked moves
+    if (!isClosed && mainMoves.length > 1) {
+      const latestByStatus = new Map();
+      for (const m of mainMoves) {
+        const st = inferMoveStatus(m);
+        if (st === 'With FSL' || st === 'Expert Opinion Pending' || st === 'In Court') {
+          if (!latestByStatus.has(st)) latestByStatus.set(st, m);
+        }
+      }
+      for (const [st, m] of latestByStatus.entries()) {
+        checkStatusOverdue(st, m.timestamp, m.toLocation, '');
+      }
+    }
+
+    // 3) Check every split branch independently using its latest movement
+    //    (If returned to 'In Malkhana' or 'Disposed', no alert is emitted for that split.)
     for (const sp of caseSplits) {
       const sm = (db.movements || [])
-        .filter(m => m.splitId === sp.id)
+        .filter(m => Number(m.splitId) === Number(sp.id))
         .sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''));
       const latest = sm[0];
-      if (!latest || !latest.status) continue;
-      checkStatusOverdue(latest.status, latest.timestamp, latest.toLocation, sp.title || `Split #${sp.id}`);
+      if (!latest) continue;
+      const inferredStatus = inferMoveStatus(latest);
+      if (inferredStatus === 'In Malkhana' || inferredStatus === 'Disposed' || !inferredStatus) continue;
+      checkStatusOverdue(inferredStatus, latest.timestamp, latest.toLocation, sp.title || `Split #${sp.id}`);
     }
   }
 
@@ -745,6 +784,11 @@ function scanAlerts() {
     });
   }
 
+  return out;
+}
+
+function scanAlerts() {
+  const out = computeAlerts();
   // Persist into alert_issues. Catch so an unhandled rejection can't crash
   // the process if the alertIssues write fails after a PATCH.
   mutate(d => { d.alertIssues = out; })
@@ -752,8 +796,7 @@ function scanAlerts() {
   return out;
 }
 function getAlertIssues() {
-  const db = getDb();
-  return db.alertIssues || scanAlerts();
+  return computeAlerts();
 }
 
 // =================== API: dashboard / cases / alerts ===================
@@ -3841,9 +3884,11 @@ app.get('/api/audit', (req, res) => {
 
 app.get('/api/alerts', (req, res) => {
   const { isDevAdmin } = reqOwnerScope(req);
-  if (isDevAdmin) return res.json(getAlertIssues());
   const scopedIds = new Set(allCases().filter(c => visibleCaseToReq(c, req)).map(c => c.id));
-  res.json(getAlertIssues().filter(a => a.caseId && scopedIds.has(a.caseId)));
+  res.json(getAlertIssues().filter(a => {
+    if (!a.caseId) return isDevAdmin;
+    return scopedIds.has(a.caseId);
+  }));
 });
 
 app.get('/api/alerts/config', (_req, res) => {
