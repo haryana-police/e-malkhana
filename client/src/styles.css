@@ -5724,11 +5724,25 @@ input, select, textarea{
 /* In page mode there is no overlay close button; use a "← Back" bar. */
 .ss-page-back{
   display: inline-flex; align-items: center; gap: 6px;
-  background: transparent; border: 0; padding: 0 0 8px;
-  color: var(--ink-navy); font: inherit; font-weight: 600; font-size: 13px;
-  cursor: pointer; min-height: 32px; align-self: flex-start;
+  background: #ffffff;
+  border: 1px solid #d8d0bc;
+  border-radius: 8px;
+  padding: 7px 14px;
+  color: #1e311d;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight: 600; font-size: 13px; line-height: 1.2;
+  cursor: pointer; min-height: 34px; align-self: flex-start;
+  text-decoration: none;
+  box-shadow: 0 1px 2px rgba(30, 49, 29, 0.05);
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
 }
-.ss-page-back:hover{ opacity: 0.8; }
+.ss-page-back:hover{
+  background: #f3ead3;
+  border-color: #bfa05e;
+  color: #162415;
+  transform: translateX(-2px);
+  opacity: 1;
+}
 @media (max-width: 768px){
   .ss-page-wrap{ padding: 0; }
   .ss-page-card{ padding: 12px 12px 20px; border-radius: 0; }
@@ -10230,15 +10244,28 @@ label.other-station-box{
   gap: 12px;
 }
 .msi-back{
-  display: inline-block;
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #d8d0bc;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--slate-soft);
+  line-height: 1.2;
+  color: #1e311d;
   text-decoration: none;
-  margin-bottom: 4px;
+  margin-bottom: 10px;
+  box-shadow: 0 1px 2px rgba(30, 49, 29, 0.05);
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
 }
 .msi-back:hover{
-  color: var(--ink-navy);
+  background: #f3ead3;
+  border-color: #bfa05e;
+  color: #162415;
+  transform: translateX(-2px);
 }
 .msi-title{
   margin: 0;
@@ -12349,15 +12376,15 @@ body,
   }
 }
 .emk-key-loader svg{
-  width: min(90vw, 640px);
+  width: min(80vw, 320px);
   height: auto;
 }
 .emk-key-loader .kl-text{
   color: var(--kl-ink);
   font-weight: 700;
-  font-size: clamp(24px, 6vw, 36px);
-  letter-spacing: 3px;
-  margin: 12px;
+  font-size: clamp(12px, 3vw, 18px);
+  letter-spacing: 1.5px;
+  margin: 6px;
 }
 .emk-key-loader .kl-text i{
   display: inline-block;
@@ -12382,7 +12409,7 @@ body,
 .emk-key-loader .kl-shine{ animation: emk-kl-shine 3.4s linear infinite; }
 .emk-key-loader .kl-key{ fill: var(--kl-key); }
 .emk-key-loader .kl-l{ fill: var(--kl-ink); }
-@keyframes emk-kl-dot{ 0%,60%,100%{ transform: translateY(0); } 30%{ transform: translateY(-12px); } }
+@keyframes emk-kl-dot{ 0%,60%,100%{ transform: translateY(0); } 30%{ transform: translateY(-6px); } }
 @keyframes emk-kl-ring{ 0%{ stroke-dashoffset: 100; } 20.59%,100%{ stroke-dashoffset: 0; } }
 @keyframes emk-kl-shaft{ 0%,17.65%{ transform: scaleX(0); } 58.82%,100%{ transform: scaleX(1); } }
 @keyframes emk-kl-t0{ 0%,58.82%{ transform: scaleY(0); } 63.24%{ transform: scaleY(1.3); } 66.18%,100%{ transform: scaleY(1); } }
