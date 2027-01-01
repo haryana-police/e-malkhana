@@ -19,13 +19,16 @@ interface Sample {
   initials: string;
 }
 
+const DEV_ADMIN_UPC = String(import.meta.env.VITE_DEV_ADMIN_UPC || 'DEV-ADMIN').trim();
+const DEV_ADMIN_PIN = String(import.meta.env.VITE_DEV_ADMIN_PIN || '1234');
+
 // Demo accounts shown on the right-side "Officer Login by District" panel.
 const SAMPLE_IDS: Sample[] = [
   { id: 'TEST-SHO-01', name: 'Test SHO 1',      role: 'SHO', district: 'Test',    station: 'Test Police Station 1',                 initials: 'S1' },
   { id: 'TEST-MM-01',  name: 'Test MM 1',       role: 'MM',  district: 'Test',    station: 'Test Police Station 1',                 initials: 'M1' },
   { id: 'TEST-SHO-02', name: 'Test SHO 2',      role: 'SHO', district: 'Test',    station: 'Test Police Station 2',                 initials: 'S2' },
   { id: 'TEST-MM-02',  name: 'Test MM 2',       role: 'MM',  district: 'Test',    station: 'Test Police Station 2',                 initials: 'M2' },
-  { id: 'DEV-ADMIN',   name: 'Developer Admin', role: 'DEV', district: 'Test',    station: 'Demo Data Sandbox (All Demo)',          initials: 'DA' },
+  { id: DEV_ADMIN_UPC, name: 'Developer Admin', role: 'DEV', district: 'Test',    station: 'Demo Data Sandbox (All Demo)',          initials: 'DA' },
   { id: '5I4LHG',      name: 'REKHA',           role: 'SHO', district: 'Panipat', station: 'PS Chandnibagh',                        initials: 'RK' },
   { id: '3F4L11',      name: 'BIJENDER SINGH',  role: 'MM',  district: 'Panipat', station: 'PS Chandnibagh',                        initials: 'BS' },
   { id: 'EFAYF2',      name: 'AJAY KUMAR',      role: 'SHO', district: 'Panipat', station: 'PS Cyber Crime Police Station Panipat', initials: 'AK' },
@@ -102,7 +105,7 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
       ? liveOfficers
       : SAMPLE_IDS.filter(s => s.district === districtFilter);
     return pool.filter(s => {
-      if (s.id === 'DEV-ADMIN' && !isLocalHost) return false;
+      if ((s.id === 'DEV-ADMIN' || s.role === 'DEV') && !isLocalHost) return false;
       if (!q) return true;
       return (
         s.name.toLowerCase().includes(q) ||
@@ -491,7 +494,7 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
                     key={s.id}
                     className="login-v5-off"
                     disabled={busy}
-                    onClick={() => doLogin(s.id, DEMO_PASSWORD, 'quick')}
+                    onClick={() => doLogin(s.id, s.role === 'DEV' ? DEV_ADMIN_PIN : DEMO_PASSWORD, 'quick')}
                   >
                     <span className="login-v5-ava">{s.initials}</span>
                     <span className="login-v5-off-info">
