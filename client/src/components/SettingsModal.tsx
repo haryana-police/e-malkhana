@@ -1741,7 +1741,13 @@ function DailySubmissionsTab() {
             if (idx >= 0) fields[idx] = newField; else fields.push(newField);
             setBusy(true); setMsg(null);
             try {
-              await api.upsertItemCategory({ id: active.id, fields });
+              await api.upsertItemCategory({
+                id: active.id,
+                label: active.label,
+                sectionLetter: active.sectionLetter,
+                subTypes: active.subTypes || [],
+                fields,
+              });
               await reload();
               setFieldDraft(null);
               setMsg({ kind: 'ok', text: `Saved column "${newField.label}" for "${active.label}".` });
@@ -1754,7 +1760,13 @@ function DailySubmissionsTab() {
             const fields = (active.fields || []).filter(x => x.key !== f.key);
             setBusy(true); setMsg(null);
             try {
-              await api.upsertItemCategory({ id: active.id, fields });
+              await api.upsertItemCategory({
+                id: active.id,
+                label: active.label,
+                sectionLetter: active.sectionLetter,
+                subTypes: active.subTypes || [],
+                fields,
+              });
               await reload();
               setMsg({ kind: 'ok', text: `Deleted column "${f.label}".` });
             } catch (e) { setMsg({ kind: 'error', text: (e as Error).message }); }
@@ -1811,7 +1823,13 @@ function DailySubmissionsTab() {
             }
             setBusy(true); setMsg(null);
             try {
-              await api.upsertItemCategory({ id: active.id, subTypes: [...existing, name] });
+              await api.upsertItemCategory({
+                id: active.id,
+                label: active.label,
+                sectionLetter: active.sectionLetter,
+                subTypes: [...existing, name],
+                fields: active.fields || [],
+              });
               await reload();
               setNewSubName('');
               setAddingSub(false);
@@ -1824,7 +1842,13 @@ function DailySubmissionsTab() {
             if (!active) return;
             setBusy(true); setMsg(null);
             try {
-              await api.upsertItemCategory({ id: active.id, subTypes: (active.subTypes || []).filter(s => s !== sub) });
+              await api.upsertItemCategory({
+                id: active.id,
+                label: active.label,
+                sectionLetter: active.sectionLetter,
+                subTypes: (active.subTypes || []).filter(s => s !== sub),
+                fields: active.fields || [],
+              });
               await reload();
               setMsg({ kind: 'ok', text: `Removed "${sub}".` });
             } catch (e) { setMsg({ kind: 'error', text: (e as Error).message }); }
@@ -1844,7 +1868,13 @@ function DailySubmissionsTab() {
             fields.push({ key, label, type: newFldType, required: newFldReq || undefined });
             setBusy(true); setMsg(null);
             try {
-              await api.upsertItemCategory({ id: active.id, fields });
+              await api.upsertItemCategory({
+                id: active.id,
+                label: active.label,
+                sectionLetter: active.sectionLetter,
+                subTypes: active.subTypes || [],
+                fields,
+              });
               await reload();
               setNewFldLabel('');
               setNewFldType('text');
@@ -1859,7 +1889,13 @@ function DailySubmissionsTab() {
             const fields = (active.fields || []).map(f => f.key === key ? { ...f, required: !f.required } : f);
             setBusy(true); setMsg(null);
             try {
-              await api.upsertItemCategory({ id: active.id, fields });
+              await api.upsertItemCategory({
+                id: active.id,
+                label: active.label,
+                sectionLetter: active.sectionLetter,
+                subTypes: active.subTypes || [],
+                fields,
+              });
               await reload();
             } catch (e) { setMsg({ kind: 'error', text: (e as Error).message }); }
             finally { setBusy(false); }
@@ -1964,7 +2000,7 @@ function DailySubmissionsTab() {
                       {/* Sub-Types / Item Types */}
                       <div className="msi-block">
                         <div className="msi-sec-banner">
-                          <span className="msi-sec-banner-title">Sub-Types / Item Types</span>
+                          <span className="msi-sec-banner-title">Category Items</span>
                           <span className="msi-sec-banner-cnt">{(active.subTypes || []).length} {(active.subTypes || []).length === 1 ? 'type' : 'types'}</span>
                         </div>
                         <div className="msi-chips">
@@ -1975,19 +2011,38 @@ function DailySubmissionsTab() {
                             </span>
                           ))}
                           {addingSub ? (
-                            <input
-                              className="msi-chip-input"
-                              value={newSubName}
-                              onChange={e => setNewSubName(e.target.value)}
-                              onKeyDown={e => {
-                                if (e.key === 'Enter' && newSubName.trim()) quickAddSub();
-                                if (e.key === 'Escape') { setAddingSub(false); setNewSubName(''); }
-                              }}
-                              onBlur={() => { if (!newSubName.trim()) setAddingSub(false); }}
-                              placeholder="Type name + Enter"
-                              autoFocus
-                              disabled={busy}
-                            />
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              <input
+                                className="msi-chip-input"
+                                value={newSubName}
+                                onChange={e => setNewSubName(e.target.value)}
+                                onKeyDown={e => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    if (newSubName.trim()) quickAddSub();
+                                  }
+                                  if (e.key === 'Escape') { setAddingSub(false); setNewSubName(''); }
+                                }}
+                                placeholder="Type name + Enter"
+                                autoFocus
+                                disabled={busy}
+                              />
+                              <button
+                                type="button"
+                                className="msi-icon-btn ok"
+                                title="Add item"
+                                disabled={busy || !newSubName.trim()}
+                                onMouseDown={e => e.preventDefault()}
+                                onClick={quickAddSub}
+                              >✓</button>
+                              <button
+                                type="button"
+                                className="msi-icon-btn"
+                                title="Cancel"
+                                disabled={busy}
+                                onClick={() => { setAddingSub(false); setNewSubName(''); }}
+                              >✕</button>
+                            </span>
                           ) : (
                             <button
                               type="button"
@@ -2002,7 +2057,7 @@ function DailySubmissionsTab() {
                       {/* Registration Form Fields */}
                       <div className="msi-block">
                         <div className="msi-sec-banner">
-                          <span className="msi-sec-banner-title">Registration Form Fields</span>
+                          <span className="msi-sec-banner-title">Category Form Fields</span>
                           <span className="msi-sec-banner-cnt">{(active.fields || []).length} {(active.fields || []).length === 1 ? 'field' : 'fields'}</span>
                         </div>
 

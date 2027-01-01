@@ -249,44 +249,41 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
   }
 
   return (
-    <div className="login-v4-page">
-      <aside className="login-v4-aside">
-        <div className="login-v4-top">HARYANA POLICE</div>
-
-        <div className="login-v4-mid">
-          <div className="login-v4-seal">
-            <img src={hpLogo} alt="Haryana Police Emblem" />
+    <div className="login-v5-page">
+      <div className="login-v5-outer">
+        {/* Top Centered Insignia Pill (matching smart-CMS header) */}
+        <header className="login-v5-brand">
+          <div className="login-v5-brand-pill">
+            <img src={hpLogo} alt="Haryana Police Emblem" className="login-v5-logo" />
+            <div className="login-v5-brand-copy">
+              <div className="login-v5-org">Haryana Police</div>
+              <div className="login-v5-title">e-Malkhana</div>
+            </div>
           </div>
-          <h2>e-Malkhana</h2>
-          <h3>Digital Case Property Register</h3>
-          <p>Secure evidence tracking &amp; chain of custody</p>
-        </div>
+          <div className="login-v5-brand-sub">Digital Case Property Register</div>
+        </header>
 
-        <footer className="login-v4-foot">
-          Haryana Police · Official Portal
-        </footer>
-      </aside>
-
-      <main className="login-v4-main">
-        <div className={`login-v4-shell${localLogin ? '' : ' single'}`}>
-          {/* LEFT SECTION: Officer Sign In */}
-          <section className="login-v4-sec">
-            <div>
-              <h1 className="login-v4-h1">Officer Sign In</h1>
-              <p className="login-v4-sub">
-                {mode === 'otp'
-                  ? 'Authorized MM & SHO access'
-                  : 'Enter your UPC number and security PIN'}
-              </p>
+        {/* Two Separate Floating White Cards (zero page scroll) */}
+        <div className={`login-v5-shell${localLogin ? '' : ' single'}`}>
+          {/* LEFT CARD: Police Personnel Login */}
+          <section className="login-v5-card login-v5-card-form">
+            <div className="login-v5-form-top">
+              <div className="login-v5-card-head">
+                <div className="login-v5-title-row">
+                  <span aria-hidden="true">🛡️</span>
+                  <h2>Police Personnel Login</h2>
+                </div>
+                <p>Sign in with your assigned Mobile/OTP or UPC and PIN.</p>
+              </div>
 
               {sessionExpired && (
-                <div className="login-session-expired" role="alert" style={{ marginTop: 12 }}>
+                <div className="login-session-expired" role="alert" style={{ marginBottom: 10 }}>
                   <span aria-hidden="true">⏱</span>
                   <span><b>Session expired after 7 days.</b> Please sign in again to continue.</span>
                 </div>
               )}
 
-              <div className="login-v4-tabs" role="tablist" aria-label="Sign-in method">
+              <div className="login-v5-tabs" role="tablist" aria-label="Sign-in method">
                 <button
                   type="button"
                   role="tab"
@@ -307,25 +304,33 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
 
               {/* OTP STEP 1 */}
               {mode === 'otp' && !challengeId && (
-                <form onSubmit={sendOtp} className="login-v4-form">
-                  <label className="login-v4-lbl" htmlFor="login-otp-ident">Mobile Number or UPC</label>
+                <form onSubmit={sendOtp} className="login-v5-form">
+                  <label className="login-v5-lbl" htmlFor="login-otp-ident">Registered Mobile or UPC</label>
                   <input
                     id="login-otp-ident"
                     type="text"
-                    className="login-v4-input"
+                    className="login-v5-input mono"
                     value={otpIdent}
                     onChange={e => setOtpIdent(e.target.value)}
                     placeholder="10-digit mobile or UPC (e.g. 3F4L11)"
                     autoFocus
                     required
                   />
-                  <p className="login-v4-note">
+                  <label className="login-v5-remember">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={e => setRememberMe(e.target.checked)}
+                    />
+                    <span>Keep me signed in for 7 days</span>
+                  </label>
+                  <p className="login-v5-note">
                     Only <b>MM</b> and <b>SHO</b> of <b>{scopeLabel} district</b> may sign in.
                   </p>
                   {msg && <div className={`form-msg show ${msg.kind}`}>{msg.text}</div>}
                   <button
                     type="submit"
-                    className="login-v4-go"
+                    className="login-v5-go"
                     disabled={busy || !otpIdent.trim()}
                   >
                     {busy ? 'Sending OTP…' : 'Send OTP →'}
@@ -335,21 +340,21 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
 
               {/* OTP STEP 2 */}
               {mode === 'otp' && challengeId && (
-                <form onSubmit={verifyOtp} className="login-v4-form">
-                  <div className="login-v4-otp-box">
+                <form onSubmit={verifyOtp} className="login-v5-form">
+                  <div className="login-v5-otp-box">
                     <div><b>{otpMeta?.name}</b> ({otpMeta?.role} · {otpMeta?.station})</div>
                     <div>OTP sent to: <b>{otpMeta?.masked}</b> · Valid {otpMeta?.ttl || 5} min</div>
                     {otpMeta?.dryRun && otpMeta?.devOtp && (
-                      <div className="login-v4-devotp">
+                      <div className="login-v5-devotp">
                         Local dry-run OTP: <code>{otpMeta.devOtp}</code>
                       </div>
                     )}
                   </div>
-                  <label className="login-v4-lbl" htmlFor="login-otp-code">Enter 6-digit OTP</label>
+                  <label className="login-v5-lbl" htmlFor="login-otp-code">Enter 6-digit OTP</label>
                   <input
                     id="login-otp-code"
                     type="text"
-                    className="login-v4-input"
+                    className="login-v5-input mono"
                     value={otpCode}
                     onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     placeholder="••••••"
@@ -360,12 +365,12 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
                   {msg && <div className={`form-msg show ${msg.kind}`}>{msg.text}</div>}
                   <button
                     type="submit"
-                    className="login-v4-go"
+                    className="login-v5-go"
                     disabled={busy || otpCode.length !== 6}
                   >
                     {busy ? 'Verifying…' : 'Verify & Sign In →'}
                   </button>
-                  <div className="login-v4-otp-links">
+                  <div className="login-v5-otp-links">
                     <button
                       type="button"
                       onClick={() => { setChallengeId(null); setOtpMeta(null); setOtpCode(''); setResendLeft(0); setMsg(null); }}
@@ -386,12 +391,12 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
 
               {/* UPC / PIN FORM */}
               {mode === 'pin' && (
-                <form onSubmit={submit} className="login-v4-form">
-                  <label className="login-v4-lbl" htmlFor="login-upc-id">UPC / Login ID</label>
+                <form onSubmit={submit} className="login-v5-form">
+                  <label className="login-v5-lbl" htmlFor="login-upc-id">Permanent Police Number (UPC)</label>
                   <input
                     id="login-upc-id"
                     type="text"
-                    className="login-v4-input"
+                    className="login-v5-input mono"
                     value={loginId}
                     onChange={e => setLoginId(e.target.value.toUpperCase())}
                     placeholder="e.g. 5I4LHG"
@@ -399,13 +404,13 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
                     required
                     autoComplete="username"
                   />
-                  <label className="login-v4-lbl" htmlFor="login-pin-input">PIN</label>
-                  <div className="login-v4-pw-wrap">
+                  <label className="login-v5-lbl" htmlFor="login-pin-input">Security PIN</label>
+                  <div className="login-v5-pw-wrap">
                     <input
                       id="login-pin-input"
                       type={showPw ? 'text' : 'password'}
                       inputMode="numeric"
-                      className="login-v4-input"
+                      className="login-v5-input mono"
                       value={password}
                       onChange={e => setPassword(e.target.value)}
                       placeholder="••••"
@@ -413,103 +418,104 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
                     />
                     <button
                       type="button"
-                      className="login-v4-pw-btn"
+                      className="login-v5-pw-btn"
                       onClick={() => setShowPw(v => !v)}
                       aria-label={showPw ? 'Hide PIN' : 'Show PIN'}
                     >
                       {showPw ? 'Hide' : 'Show'}
                     </button>
                   </div>
-                  <p className="login-v4-note">
+                  <label className="login-v5-remember">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={e => setRememberMe(e.target.checked)}
+                    />
+                    <span>Keep me signed in for 7 days</span>
+                  </label>
+                  <p className="login-v5-note">
                     {pinHint}. Only <b>MM</b> and <b>SHO</b> of <b>{scopeLabel} district</b> may sign in.
                   </p>
                   {msg && <div className={`form-msg show ${msg.kind}`}>{msg.text}</div>}
                   <button
                     type="submit"
-                    className="login-v4-go"
+                    className="login-v5-go"
                     disabled={busy || !loginId.trim()}
                   >
-                    {busy && !busyId ? 'Signing in…' : 'Sign In →'}
+                    {busy && !busyId ? 'Signing in…' : 'Sign In to e-Malkhana'}
                   </button>
                 </form>
               )}
             </div>
 
-            <label className="login-v4-keep">
-              <input
-                type="checkbox"
-                checked={rememberMe}
-                onChange={e => setRememberMe(e.target.checked)}
-              />
-              <span>
-                <b>Keep me signed in for 7 days</b>
-                <small>
-                  {rememberMe
-                    ? 'Trusted station device only.'
-                    : 'Logs out when browser closes.'}
-                </small>
-              </span>
-            </label>
+            <div className="login-v5-card-foot">
+              <span>Security: RESTRICTED</span>
+              <span>Haryana Police · Official Portal</span>
+            </div>
           </section>
 
-          {/* RIGHT SECTION: Quick Login */}
+          {/* RIGHT CARD: Officer Login by District */}
           {localLogin && (
-            <section className="login-v4-sec login-v4-sec-quick">
-              <div className="login-v4-qhead">
-                <h1>Quick Login</h1>
-                <span className="login-v4-pill">1-Click</span>
+            <section className="login-v5-card login-v5-card-demo">
+              <div className="login-v5-demo-top">
+                <div className="login-v5-demo-head">
+                  <h2>Officer Login by District</h2>
+                  <span className="login-v5-oneclick">1-Click Login</span>
+                </div>
+                <div className="login-v5-controls">
+                  <select
+                    aria-label="District"
+                    className="login-v5-input"
+                    value={districtFilter}
+                    onChange={e => setDistrictFilter(e.target.value as DistrictKey)}
+                  >
+                    {DISTRICTS.map(d => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    className="login-v5-input"
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                    placeholder="Search officer or station…"
+                    aria-label="Search officer or station"
+                  />
+                </div>
               </div>
-              <p className="login-v4-sub">Select officer to sign in</p>
 
-              <div className="login-v4-filters">
-                <select
-                  aria-label="District"
-                  className="login-v4-input"
-                  value={districtFilter}
-                  onChange={e => setDistrictFilter(e.target.value as DistrictKey)}
-                >
-                  {DISTRICTS.map(d => (
-                    <option key={d} value={d}>{d}</option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  className="login-v4-input"
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  placeholder="Search station..."
-                  aria-label="Search station"
-                />
-              </div>
-
-              <div className="login-v4-list">
+              <div className="login-v5-list">
                 {filteredSamples.map(s => (
                   <button
                     type="button"
                     key={s.id}
-                    className="login-v4-off"
+                    className="login-v5-off"
                     disabled={busy}
                     onClick={() => doLogin(s.id, DEMO_PASSWORD, 'quick')}
                   >
-                    <span className="login-v4-ava">{s.initials}</span>
-                    <span className="login-v4-off-info">
+                    <span className="login-v5-ava">{s.initials}</span>
+                    <span className="login-v5-off-info">
                       <b>{s.name}</b>{' '}
                       <em className={s.role === 'MM' ? 'mm' : ''}>{s.role}</em>
-                      <small>{s.station}</small>
+                      <small>{s.station} · {s.id}</small>
                     </span>
-                    <span className="login-v4-arr" aria-hidden="true">
+                    <span className="login-v5-arr" aria-hidden="true">
                       {busyId === s.id ? '…' : '→'}
                     </span>
                   </button>
                 ))}
                 {filteredSamples.length === 0 && (
-                  <div className="login-v4-empty">No matching officers found.</div>
+                  <div className="login-v5-empty">No matching officers found.</div>
                 )}
               </div>
             </section>
           )}
         </div>
-      </main>
+
+        <p className="login-v5-security">
+          Authorized Haryana Police Personnel Only. Unauthorized access is punishable under IT Act 2000.
+        </p>
+      </div>
     </div>
   );
 }

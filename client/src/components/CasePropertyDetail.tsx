@@ -1056,7 +1056,12 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
   const recordType = recordTypeOf(c, fm);
   const isDD = recordType === 'DD';
 
-  // Collect all evidence photos / attachments (supports single photoUrl + multi attachments if stored)
+  // Collect all evidence photos / attachments.
+  // Order matters for legacy rows created before the single-URL fix:
+  //   1) Explicit attachments array / field entries are canonical.
+  //   2) Only fall back to cp.photoUrl / c.imageUrl if no attachment image exists
+  //      (prevents old rows from rendering 3 copies of the same photo: raw dataUrl,
+  //      server re-upload UUID-A, and client upload UUID-B).
   const evidenceMedia: { url: string; label: string; isPdf: boolean }[] = [];
   const seenUrls = new Set<string>();
   const pushMedia = (rawUrl?: string | null, label?: string) => {
@@ -1066,8 +1071,6 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
     const isPdf = /\.pdf(\?|$)/i.test(u) || u.startsWith('data:application/pdf');
     evidenceMedia.push({ url: u, label: label || (isPdf ? 'Document' : 'Evidence Photo'), isPdf });
   };
-  pushMedia(c.imageUrl, 'Evidence Photo');
-  pushMedia(cp?.photoUrl, 'Evidence Photo');
   const rawAtt = (c as any).attachments || (cp as any)?.attachments;
   if (Array.isArray(rawAtt)) {
     rawAtt.forEach((a: any, idx: number) => {
@@ -1092,6 +1095,18 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
       }
     }
   });
+  const hasAttachmentImage = evidenceMedia.some(m => !m.isPdf);
+  if (!hasAttachmentImage) {
+    if (cp?.photoUrl) {
+      pushMedia(cp.photoUrl, 'Evidence Photo');
+      // Avoid adding a duplicate raw base64 copy when cp.photoUrl is already stored.
+      if (c.imageUrl && !/^data:/i.test(String(c.imageUrl).trim())) {
+        pushMedia(c.imageUrl, 'Evidence Photo');
+      }
+    } else {
+      pushMedia(c.imageUrl, 'Evidence Photo');
+    }
+  }
   const firstMedia = evidenceMedia[0] || null;
   const extraMediaCount = Math.max(0, evidenceMedia.length - 1);
 

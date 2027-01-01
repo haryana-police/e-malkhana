@@ -1289,6 +1289,12 @@ app.post('/api/cases/batch', async (req, res, next) => {
     const c = body.common || {};
     const created = [];
     for (const it of body.items) {
+      // Upload an inline data: URL photo AT MOST ONCE; if client already sent an
+      // uploaded /api/uploads/... or http(s) URL, reuse that exact URL everywhere
+      // so newCase.imageUrl, case_property.photoUrl, and attachments stay identical.
+      const resolvedPhotoUrl = it.photo
+        ? (/^data:/i.test(String(it.photo).trim()) ? await apiUploadInline(it.photo) : String(it.photo).trim())
+        : undefined;
       const one = await createOneCase(req, {
         firOrDd: firNo,
         firNo,
@@ -1299,7 +1305,7 @@ app.post('/api/cases/batch', async (req, res, next) => {
         itemTypeId: it.itemTypeId != null ? it.itemTypeId : null,
         legalSections: it.legalSections || c.legalSections || [],
         description: it.description || '',
-        photo: it.photo || undefined,
+        photo: resolvedPhotoUrl || undefined,
         status: it.status || c.status || (firNo ? 'In Malkhana' : 'Seized'),
       });
       // 3) Write the case_property (common + per-item specific + seal block).
@@ -1310,7 +1316,7 @@ app.post('/api/cases/batch', async (req, res, next) => {
         quantity: it.quantity ?? c.quantity,
         placeOfSeizure: it.placeOfSeizure ?? c.placeOfSeizure,
         physicalStorage: it.physicalStorage ?? c.physicalStorage,
-        photoUrl: (it.photo ? (await apiUploadInline(it.photo)) : undefined) || c.photoUrl,
+        photoUrl: resolvedPhotoUrl || c.photoUrl,
         remarks: it.remarks ?? c.remarks,
         status: it.status || c.status || (firNo ? 'In Malkhana' : 'Seized'),
         dateOfReceipt: it.dateOfReceipt ?? c.dateOfReceipt,
@@ -3180,18 +3186,20 @@ app.post('/api/item-categories', async (req, res, next) => {
     const body = req.body || {};
     const id = String(body.id || '').trim();
     if (!id) { const e = new Error('id is required'); e.status = 400; throw e; }
-    if (!body.label || !String(body.label).trim()) { const e = new Error('label is required'); e.status = 400; throw e; }
+    const existing = await getItemCategory(id);
+    const label = body.label != null ? String(body.label).trim() : (existing?.label || '');
+    if (!label) { const e = new Error('label is required'); e.status = 400; throw e; }
     const cat = await upsertItemCategory({
       id,
-      code: body.code,
-      label: String(body.label).trim(),
-      sectionLetter: body.sectionLetter,
-      subTypeLabel: body.subTypeLabel,
-      subTypeControl: body.subTypeControl,
-      subTypes: Array.isArray(body.subTypes) ? body.subTypes : [],
-      fields: Array.isArray(body.fields) ? body.fields : [],
-      sortOrder: body.sortOrder,
-      active: body.active != null ? !!body.active : true,
+      code: body.code !== undefined ? body.code : existing?.code,
+      label,
+      sectionLetter: body.sectionLetter !== undefined ? body.sectionLetter : existing?.sectionLetter,
+      subTypeLabel: body.subTypeLabel !== undefined ? body.subTypeLabel : existing?.subTypeLabel,
+      subTypeControl: body.subTypeControl !== undefined ? body.subTypeControl : existing?.subTypeControl,
+      subTypes: Array.isArray(body.subTypes) ? body.subTypes : (existing?.subTypes || []),
+      fields: Array.isArray(body.fields) ? body.fields : (existing?.fields || []),
+      sortOrder: body.sortOrder !== undefined ? body.sortOrder : existing?.sortOrder,
+      active: body.active != null ? !!body.active : (existing ? existing.active : true),
     });
     await auditMm(req, 'category.upsert', id, `Saved category "${cat.label}" (Part ${cat.code || cat.sectionLetter})`);
     res.status(201).json(cat);

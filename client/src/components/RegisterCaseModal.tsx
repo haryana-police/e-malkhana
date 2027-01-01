@@ -697,15 +697,17 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
             const cls = it.ndpsOverride ?? classifyNdps(it.subType, it.catValues['quantity_seized'] || '');
             if (cls !== 'Unknown') itemFields.push({ key: 'quantity_class', value: cls });
           }
-          // Upload all attachments (photo / video / PDF) and store metadata array.
-          let primaryPhotoDataUrl: string | undefined;
+          // Upload all attachments (photo / video / PDF) ONCE and store metadata array.
+          // Reuse the uploaded URL (up.url) as the primary photo — never raw dataUrl —
+          // so imageUrl, photoUrl, and attachments all point to the exact same file.
+          let primaryPhotoUrl: string | undefined;
           if (it.attachments.length > 0) {
             const uploadedMeta: { name: string; url: string; mime: string; bytes: number }[] = [];
             for (const att of it.attachments) {
               const up = await api.upload(att.file.name, att.dataUrl);
               uploadedMeta.push({ name: att.file.name, url: up.url, mime: up.mime, bytes: up.bytes });
-              if (!primaryPhotoDataUrl && attachmentKind(att.file) === 'image') {
-                primaryPhotoDataUrl = att.dataUrl;
+              if (!primaryPhotoUrl && attachmentKind(att.file) === 'image' && up.url) {
+                primaryPhotoUrl = up.url;
               }
             }
             itemFields.push({ key: 'attachments', value: JSON.stringify(uploadedMeta) });
@@ -737,7 +739,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
             placeOfSeizure: it.placeOfSeizure,
             physicalStorage: combinedStorage,
             remarks: it.remarks,
-            photo: primaryPhotoDataUrl,
+            photo: primaryPhotoUrl,
             status: fullNo ? 'In Malkhana' : 'Seized',
             sealSealed: it.sealSealed,
             sealNo: it.sealNo,
@@ -1236,9 +1238,9 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                           </label>
                         )}
 
-                        {!isMinimal && !cashNoType && !liquorNoType && cat?.subTypes && cat.subTypeControl === 'radio' ? (
+                        {cat?.subTypes && cat.subTypes.length > 0 && cat.subTypeControl === 'radio' ? (
                           <div className={`rc-radio req${cat?.id === 'arms' ? ' inline' : ''}${it.subType ? ' filled' : ''}`}>
-                            <span className="rc-field-label">{cat.subTypeLabel || 'Type'}</span>
+                            <span className="rc-field-label">{cat.subTypeLabel || 'Category Item'}</span>
                             <div className="rc-radio-row">
                               {cat.subTypes.map(t => (
                                 <label key={t} className={`rc-radio-opt ${it.subType === t ? 'on' : ''}`}>
@@ -1250,8 +1252,8 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                               ))}
                             </div>
                           </div>
-                        ) : !isMinimal && !cashNoType && !liquorNoType && cat?.subTypes && (
-                          <label>{cat.subTypeLabel || 'Type'}
+                        ) : cat?.subTypes && cat.subTypes.length > 0 && (
+                          <label>{cat.subTypeLabel || 'Category Item'}
                             <select value={it.subType} onChange={e => patchItem(it.localId, { subType: e.target.value })}>
                               <option value="">— select —</option>
                               {cat.subTypes.map(t => <option key={t} value={t}>{t}</option>)}

@@ -273,16 +273,33 @@ export function MovementForm(props: Props) {
   const curStatus = (caseRow?.status || '').trim();
   const isDisposed = curStatus.toLowerCase() === 'disposed';
   const normFrom = (fromLocation || '').trim().toLowerCase();
+  const anyRow = caseRow as any;
+  const hasOtherMalkhanaMeta =
+    /other\s*malkhana|dusra\s*malkhana/i.test(String(caseRow?.sectionName || '')) ||
+    (Array.isArray(anyRow?.fields) && anyRow.fields.some((f: any) =>
+      (f?.key === 'other_malkhana_station' || f?.key === 'other_malkhana_fir') && String(f?.value || '').trim() !== ''
+    ));
+  // If the item is currently stored in another station's malkhana and has not yet
+  // been received back into this station's malkhana, only allow moving to "In Malkhana".
+  const isCurrentlyInOtherMalkhana = Boolean(
+    hasOtherMalkhanaMeta &&
+    !isDisposed &&
+    (normFrom === '' || normFrom === '—' || /other\s*malkhana|dusra\s*malkhana/i.test(normFrom))
+  );
   const effectiveTo = (toStatus === 'Transfer'
     ? (stationPick === OTHER_STATION_VAL ? otherStation.trim() : stationPick.trim())
     : toLocation).trim();
-  const isSameStatus = Boolean(curStatus && toStatus && toStatus.trim().toLowerCase() === curStatus.toLowerCase());
+  const isSameStatus = Boolean(
+    !isCurrentlyInOtherMalkhana && curStatus && toStatus && toStatus.trim().toLowerCase() === curStatus.toLowerCase()
+  );
   const isSameLocation = Boolean(
     normFrom && normFrom !== '—' && effectiveTo && effectiveTo.toLowerCase() === normFrom
   );
-  const selectableStatuses = curStatus
-    ? typeStatuses.filter(s => s.trim().toLowerCase() !== curStatus.toLowerCase())
-    : typeStatuses;
+  const selectableStatuses = isCurrentlyInOtherMalkhana
+    ? ['In Malkhana']
+    : curStatus
+      ? typeStatuses.filter(s => s.trim().toLowerCase() !== curStatus.toLowerCase())
+      : typeStatuses;
 
   return (
     <form onSubmit={handleSubmit} className="mv-form-v2">
@@ -297,6 +314,57 @@ export function MovementForm(props: Props) {
             </div>
           </div>
         )}
+        {isCurrentlyInOtherMalkhana && (
+          <div className="full" style={{ gridColumn: '1 / -1', width: '100%' }}>
+            <div
+              className="form-msg show"
+              style={{
+                margin: 0, width: '100%', boxSizing: 'border-box', display: 'block',
+                background: '#fff4df', color: '#7a4604', border: '1px solid #e7c896',
+              }}
+            >
+              Item is currently in <b>Other Malkhana</b> — receive it into your Malkhana (<b>In Malkhana</b>) first before logging other movements.
+            </div>
+          </div>
+        )}
+        {/* FROM — auto previous location (read-only) with current status badge */}
+        <label className="full">
+          From (previous location)
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              background: '#f3f1ea',
+              border: '1px solid #ddd4be',
+              borderRadius: 8,
+              padding: '8px 12px',
+              fontSize: 13,
+              fontWeight: 700,
+              color: '#0a2540',
+            }}
+          >
+            <span>{fromLocation || '—'}</span>
+            {curStatus && (
+              <span
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: 800,
+                  background: '#e0f2fe',
+                  color: '#0369a1',
+                  border: '1px solid #bae6fd',
+                  borderRadius: 999,
+                  padding: '2px 9px',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Current: {curStatus}
+              </span>
+            )}
+          </div>
+        </label>
+
         {/* MOVE TO STATUS — themed OliveSelect showing ALL selectable options on click */}
         <label className="full">
           Move to status
