@@ -1101,7 +1101,15 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
       <div className="case-detail-bar">
         <Link to="/caseproperty" className="link-back">← All Case Property</Link>
         <div className="case-detail-actions">
-          <button className="btn" type="button" onClick={openLog}>＋ Log New Movement</button>
+          <button
+            className="btn"
+            type="button"
+            onClick={openLog}
+            disabled={c.status === 'Disposed' && splits.length === 0}
+            title={c.status === 'Disposed' && splits.length === 0 ? 'Item is Disposed — no further movements allowed' : undefined}
+          >
+            {c.status === 'Disposed' && splits.length === 0 ? '🔒 Disposed · Locked' : '＋ Log New Movement'}
+          </button>
           <button className="btn ghost" type="button" onClick={() => setShowSplit(true)}>⊟ Split Item</button>
           <button className="btn ghost" type="button" onClick={openEdit}>✎ Edit Case Property</button>
           <button className="btn ghost" type="button" onClick={printTag}>🏷 Print Tag</button>

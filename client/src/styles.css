@@ -11899,6 +11899,119 @@ label.other-station-box{
   cursor: pointer;
 }
 
+/* ============ GLOBAL SLEEK 4PX HOVER-ONLY SCROLLBARS (OPTION B) ============ */
+/* Excludes main browser scrollbar (html/body) and already-hidden tab strips. */
+.panel,
+.ml-table-wrap,
+.ss5-table-wrap,
+.cpd-mv-table-wrap,
+.msi-fld-scroll,
+.rc-body,
+.audit-list,
+.legal-hits,
+.lsp-list,
+.fir-hits,
+.cfp-checks,
+.overlay,
+.form-card,
+.cpd-center-card,
+.sidebar {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.panel:hover,
+.ml-table-wrap:hover,
+.ss5-table-wrap:hover,
+.cpd-mv-table-wrap:hover,
+.msi-fld-scroll:hover,
+.rc-body:hover,
+.audit-list:hover,
+.legal-hits:hover,
+.lsp-list:hover,
+.fir-hits:hover,
+.cfp-checks:hover,
+.overlay:hover,
+.form-card:hover,
+.cpd-center-card:hover,
+.sidebar:hover {
+  scrollbar-color: rgba(14, 40, 65, 0.28) transparent;
+}
+.sidebar:hover {
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+.panel::-webkit-scrollbar,
+.ml-table-wrap::-webkit-scrollbar,
+.ss5-table-wrap::-webkit-scrollbar,
+.cpd-mv-table-wrap::-webkit-scrollbar,
+.msi-fld-scroll::-webkit-scrollbar,
+.rc-body::-webkit-scrollbar,
+.audit-list::-webkit-scrollbar,
+.legal-hits::-webkit-scrollbar,
+.lsp-list::-webkit-scrollbar,
+.fir-hits::-webkit-scrollbar,
+.cfp-checks::-webkit-scrollbar,
+.overlay::-webkit-scrollbar,
+.form-card::-webkit-scrollbar,
+.cpd-center-card::-webkit-scrollbar,
+.sidebar::-webkit-scrollbar {
+  width: 4px !important;
+  height: 4px !important;
+}
+.panel::-webkit-scrollbar-track,
+.ml-table-wrap::-webkit-scrollbar-track,
+.ss5-table-wrap::-webkit-scrollbar-track,
+.cpd-mv-table-wrap::-webkit-scrollbar-track,
+.msi-fld-scroll::-webkit-scrollbar-track,
+.rc-body::-webkit-scrollbar-track,
+.audit-list::-webkit-scrollbar-track,
+.legal-hits::-webkit-scrollbar-track,
+.lsp-list::-webkit-scrollbar-track,
+.fir-hits::-webkit-scrollbar-track,
+.cfp-checks::-webkit-scrollbar-track,
+.overlay::-webkit-scrollbar-track,
+.form-card::-webkit-scrollbar-track,
+.cpd-center-card::-webkit-scrollbar-track,
+.sidebar::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+.panel::-webkit-scrollbar-thumb,
+.ml-table-wrap::-webkit-scrollbar-thumb,
+.ss5-table-wrap::-webkit-scrollbar-thumb,
+.cpd-mv-table-wrap::-webkit-scrollbar-thumb,
+.msi-fld-scroll::-webkit-scrollbar-thumb,
+.rc-body::-webkit-scrollbar-thumb,
+.audit-list::-webkit-scrollbar-thumb,
+.legal-hits::-webkit-scrollbar-thumb,
+.lsp-list::-webkit-scrollbar-thumb,
+.fir-hits::-webkit-scrollbar-thumb,
+.cfp-checks::-webkit-scrollbar-thumb,
+.overlay::-webkit-scrollbar-thumb,
+.form-card::-webkit-scrollbar-thumb,
+.cpd-center-card::-webkit-scrollbar-thumb,
+.sidebar::-webkit-scrollbar-thumb {
+  background: transparent !important;
+  border-radius: 999px !important;
+}
+.panel:hover::-webkit-scrollbar-thumb,
+.ml-table-wrap:hover::-webkit-scrollbar-thumb,
+.ss5-table-wrap:hover::-webkit-scrollbar-thumb,
+.cpd-mv-table-wrap:hover::-webkit-scrollbar-thumb,
+.msi-fld-scroll:hover::-webkit-scrollbar-thumb,
+.rc-body:hover::-webkit-scrollbar-thumb,
+.audit-list:hover::-webkit-scrollbar-thumb,
+.legal-hits:hover::-webkit-scrollbar-thumb,
+.lsp-list:hover::-webkit-scrollbar-thumb,
+.fir-hits:hover::-webkit-scrollbar-thumb,
+.cfp-checks:hover::-webkit-scrollbar-thumb,
+.overlay:hover::-webkit-scrollbar-thumb,
+.form-card:hover::-webkit-scrollbar-thumb,
+.cpd-center-card:hover::-webkit-scrollbar-thumb {
+  background: rgba(14, 40, 65, 0.28) !important;
+}
+.sidebar:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.28) !important;
+}
+
 /* ============ CENTERED CASE-PROPERTY ACTION MODALS ============ */
 .overlay.overlay-center{
   display: flex !important;

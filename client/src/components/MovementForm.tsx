@@ -174,6 +174,7 @@ export function MovementForm(props: Props) {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (String(caseRow?.status || '').trim().toLowerCase() === 'disposed') return;
     if (requireStatus && !toStatus) return;
     if (isSameStatus || isSameLocation) return;
     const finalLocation = toStatus === 'Transfer'
@@ -192,6 +193,7 @@ export function MovementForm(props: Props) {
   }
 
   const curStatus = (caseRow?.status || '').trim();
+  const isDisposed = curStatus.toLowerCase() === 'disposed';
   const normFrom = (fromLocation || '').trim().toLowerCase();
   const effectiveTo = (toStatus === 'Transfer'
     ? (stationPick === OTHER_STATION_VAL ? otherStation.trim() : stationPick.trim())
@@ -207,6 +209,16 @@ export function MovementForm(props: Props) {
   return (
     <form onSubmit={handleSubmit}>
       <div className="form-grid">
+        {isDisposed && (
+          <div className="full" style={{ gridColumn: '1 / -1', width: '100%' }}>
+            <div
+              className="form-msg show error"
+              style={{ margin: 0, width: '100%', boxSizing: 'border-box', display: 'block' }}
+            >
+              🔒 This item is already <b>Disposed</b> — no further movements are allowed.
+            </div>
+          </div>
+        )}
         {/* FROM — auto previous location (read-only) with current status badge */}
         <label className="full">
           From (previous location)
@@ -321,8 +333,11 @@ export function MovementForm(props: Props) {
         )}
 
         {(isSameStatus || isSameLocation) && (
-          <div className="full">
-            <div className="form-msg show error" style={{ margin: 0 }}>
+          <div className="full" style={{ gridColumn: '1 / -1', width: '100%' }}>
+            <div
+              className="form-msg show error"
+              style={{ margin: 0, width: '100%', boxSizing: 'border-box', display: 'block' }}
+            >
               {isSameStatus
                 ? `Cannot move to "${curStatus}" — item is already in that status.`
                 : `Destination ("${effectiveTo}") cannot be the same as previous location ("${fromLocation}").`}
@@ -379,7 +394,7 @@ export function MovementForm(props: Props) {
         {onCancel && (
           <button type="button" className="btn ghost" onClick={onCancel} disabled={busy}>Cancel</button>
         )}
-        <button type="submit" className="btn" disabled={busy || isSameStatus || isSameLocation || (requireStatus && !toStatus)}>
+        <button type="submit" className="btn" disabled={busy || isDisposed || isSameStatus || isSameLocation || (requireStatus && !toStatus)}>
           {busy ? 'Recording…' : submitLabel}
         </button>
       </div>

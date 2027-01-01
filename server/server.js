@@ -2466,6 +2466,19 @@ app.post('/api/movements', async (req, res, next) => {
     const required = ['caseId', 'toLocation', 'movedBy'];
     for (const k of required) if (!b[k]) { const e = new Error(`missing field: ${k}`); e.status = 400; throw e; }
     const c = findOrThrow(b.caseId);
+    const reqSplitId = b.splitId != null ? (Number(b.splitId) || null) : null;
+    if (reqSplitId != null) {
+      const splitMoves = (getDb().movements || []).filter(m => m.caseId === c.id && Number(m.splitId) === reqSplitId);
+      if (splitMoves.some(m => String(m.status || '').toLowerCase() === 'disposed')) {
+        const e = new Error('This split is already Disposed — no further movements are allowed.');
+        e.status = 409;
+        throw e;
+      }
+    } else if (String(c.status || '').toLowerCase() === 'disposed') {
+      const e = new Error('This item is already Disposed — no further movements are allowed.');
+      e.status = 409;
+      throw e;
+    }
     // append-only — no id reuse, no from/to mutation
     const movementId = await nextMovementId();
     const movement = {
@@ -2566,6 +2579,11 @@ app.post('/api/scan', async (req, res, next) => {
     // If a destination is provided, log movement. Otherwise, just report the case
     // (this is what the QR scanner typically does first: "what is this item?").
     if (b.toLocation) {
+      if (String(c.status || '').toLowerCase() === 'disposed') {
+        const e = new Error('This item is already Disposed — no further movements are allowed.');
+        e.status = 409;
+        throw e;
+      }
       const movement = {
         id: await nextMovementId(),
         caseId: c.id,
