@@ -214,7 +214,8 @@ export function ScanModal({ open, onClose, onSuccess }: Props) {
       let from = '—';
       try {
         const mv = await api.movements(r.case.id);
-        if (Array.isArray(mv) && mv.length) from = mv[mv.length - 1].toLocation || '—';
+        const mainMoves = Array.isArray(mv) ? mv.filter((m: any) => m.splitId == null) : [];
+        if (mainMoves.length) from = mainMoves[mainMoves.length - 1].toLocation || '—';
       } catch { /* leave '—' */ }
       setFromLocation(from);
       setShowMoveForm(false);
@@ -455,7 +456,11 @@ export function ScanModal({ open, onClose, onSuccess }: Props) {
                 <div>
                   <div style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Location</div>
                   <div style={{ fontWeight: 600, color: '#0e2841', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {fromLocation !== '—' ? fromLocation : (matched.sectionName || matched.section || '—')}
+                    {fromLocation !== '—'
+                      ? fromLocation
+                      : matched.status === 'In Malkhana'
+                        ? (matched.sectionName || 'In Malkhana')
+                        : (matched.status || '—')}
                   </div>
                 </div>
                 <div>

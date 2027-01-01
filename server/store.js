@@ -98,7 +98,7 @@ export async function loadMirror() {
                             created_at
                      FROM cases ORDER BY created_at`),
         client.query(`SELECT id, case_id, from_location, to_location, moved_by,
-                             purpose, doc_ref, status, ts
+                             purpose, doc_ref, status, split_id, ts
                       FROM movements ORDER BY ts, id`),
         client.query(`SELECT id, ts, user_id, user_name, action, target, details
                       FROM audit_log ORDER BY id`),

@@ -665,27 +665,48 @@ function humanTime(iso) {
 
 function computeAlerts() {
   const db = getDb();
-  const cfg = db.alertConfig || { fslDays: 30, expertDays: 15, courtDays: 30, inspectionCycleDays: 90, lastInspection: '2026-04-05' };
+  const rawCfg = db.alertConfig || {};
+  const posNum = (v, fallback) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : fallback;
+  };
+  const cfg = {
+    fslDays: posNum(rawCfg.fslDays, 30),
+    expertDays: posNum(rawCfg.expertDays, 15),
+    courtDays: posNum(rawCfg.courtDays, 30),
+    inspectionCycleDays: posNum(rawCfg.inspectionCycleDays, 90),
+    lastInspection: rawCfg.lastInspection || '2026-04-05',
+  };
   const out = [];
   const seenKeys = new Set();
 
+  const sortNewest = (a, b) =>
+    (Date.parse(b.timestamp || '') || 0) - (Date.parse(a.timestamp || '') || 0)
+    || (Number(b.id) || 0) - (Number(a.id) || 0);
+
   const inferMoveStatus = (m) => {
     if (!m) return '';
-    if (m.status) return String(m.status);
+    const explicit = String(m.status || '').trim();
+    if (explicit) return explicit;
     const hay = `${m.toLocation || ''} ${m.purpose || ''}`;
-    if (/fsl/i.test(hay)) return 'With FSL';
+    if (/fsl|forensic/i.test(hay)) return 'With FSL';
     if (/court/i.test(hay)) return 'In Court';
     if (/expert|hospital|viscera/i.test(hay)) return 'Expert Opinion Pending';
-    if (/malkhana/i.test(hay)) return 'In Malkhana';
+    if (!/other\s+malkhana/i.test(hay) && /malkhana/i.test(hay)) return 'In Malkhana';
     if (/dispos/i.test(hay)) return 'Disposed';
     return '';
   };
 
+  const isClosedStatus = (st) => st === 'In Malkhana' || st === 'Disposed';
+  const isTrackableStatus = (st) =>
+    st === 'With FSL' || st === 'Expert Opinion Pending' || st === 'In Court';
+
   for (const c of allCases()) {
     // Helper: push an overdue alert (deduped by caseId + status + labelSuffix)
     const checkStatusOverdue = (status, sinceIso, toLocation, labelSuffix) => {
-      if (!sinceIso) return;
+      if (!sinceIso || !Number.isFinite(Date.parse(sinceIso))) return;
       const days = daysBetween(sinceIso);
+      if (!Number.isFinite(days)) return;
       const tag = labelSuffix ? `${c.id} (${labelSuffix})` : c.id;
       const dedupeKey = `${c.id}|${status}|${labelSuffix || 'main'}`.toLowerCase();
       if (seenKeys.has(dedupeKey)) return;
@@ -723,32 +744,48 @@ function computeAlerts() {
       }
     };
 
-    const caseSplits = (db.splits || []).filter(s => s.caseId === c.id || s.itemId === c.id);
-    const mainMoves = (db.movements || [])
-      .filter(m => m.caseId === c.id && !m.splitId)
-      .sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''));
+    const caseSplits = (db.splits || []).filter(
+      s => s.caseId === c.id || (c.itemId && s.caseId === c.itemId)
+    );
+    const splitIds = new Set(caseSplits.map(s => Number(s.id)));
+    const caseMoves = (db.movements || []).filter(m => m.caseId === c.id);
+    const mainMoves = caseMoves
+      .filter(m => m.splitId == null || m.splitId === '')
+      .sort(sortNewest);
+    const hasAnySplitMove = caseMoves.some(
+      m => m.splitId != null && m.splitId !== '' && splitIds.has(Number(m.splitId))
+    );
 
-    // 1) Check main branch status (fall back to createdAt when no movement row exists)
-    const isClosed = c.status === 'In Malkhana' || c.status === 'Disposed';
-    if (c.status === 'With FSL') {
-      const fslMove = mainMoves.find(m => inferMoveStatus(m) === 'With FSL') || mainMoves[0];
-      checkStatusOverdue('With FSL', fslMove?.timestamp || c.createdAt, fslMove?.toLocation || 'FSL', '');
-    } else if (c.status === 'Expert Opinion Pending') {
-      const move = mainMoves.find(m => inferMoveStatus(m) === 'Expert Opinion Pending') || mainMoves[0];
-      checkStatusOverdue('Expert Opinion Pending', move?.timestamp || c.createdAt, move?.toLocation || 'Expert', '');
-    } else if (c.status === 'In Court') {
-      const courtMove = mainMoves.find(m => inferMoveStatus(m) === 'In Court') || mainMoves[0];
-      checkStatusOverdue('In Court', courtMove?.timestamp || c.createdAt, courtMove?.toLocation || 'Court', '');
+    // 1) Check main branch status.
+    //    - If main-branch moves exist, verify the newest status-bearing move isn't closed.
+    //    - Only fall back to c.createdAt when NO main moves AND NO split moves exist
+    //      (legacy cases registered directly in FSL/Expert/Court without movement rows).
+    //      This prevents bogus createdAt alerts when a case's status was set by a split move.
+    const isClosed = isClosedStatus(c.status);
+    if (isTrackableStatus(c.status)) {
+      if (mainMoves.length > 0) {
+        const latestMainWithStatus = mainMoves.find(m => inferMoveStatus(m) !== '');
+        if (!latestMainWithStatus || !isClosedStatus(inferMoveStatus(latestMainWithStatus))) {
+          const matchedMove = mainMoves.find(m => inferMoveStatus(m) === c.status) || mainMoves[0];
+          const fallbackLoc = c.status === 'With FSL' ? 'FSL' : c.status === 'Expert Opinion Pending' ? 'Expert' : 'Court';
+          checkStatusOverdue(c.status, matchedMove?.timestamp || c.createdAt, matchedMove?.toLocation || fallbackLoc, '');
+        }
+      } else if (!hasAnySplitMove) {
+        const fallbackLoc = c.status === 'With FSL' ? 'FSL' : c.status === 'Expert Opinion Pending' ? 'Expert' : 'Court';
+        checkStatusOverdue(c.status, c.createdAt, fallbackLoc, '');
+      }
     }
 
-    // 2) Safety net for cases with unlinked multi-destination movements (splitId: null)
-    //    If not globally returned/disposed, check each distinct active status logged on unlinked moves
+    // 2) Safety net for unlinked multi-destination movements (splitId: null).
+    //    Walk newest-first and stop at the first closed move ('In Malkhana' / 'Disposed')
+    //    so returned/disposed items never emit stale alerts from older movements.
     if (!isClosed && mainMoves.length > 1) {
       const latestByStatus = new Map();
       for (const m of mainMoves) {
         const st = inferMoveStatus(m);
-        if (st === 'With FSL' || st === 'Expert Opinion Pending' || st === 'In Court') {
-          if (!latestByStatus.has(st)) latestByStatus.set(st, m);
+        if (isClosedStatus(st)) break;
+        if (isTrackableStatus(st) && !latestByStatus.has(st)) {
+          latestByStatus.set(st, m);
         }
       }
       for (const [st, m] of latestByStatus.entries()) {
@@ -756,35 +793,50 @@ function computeAlerts() {
       }
     }
 
-    // 3) Check every split branch independently using its latest movement
-    //    (If returned to 'In Malkhana' or 'Disposed', no alert is emitted for that split.)
+    // 3) Check every split branch independently using its most recent status-bearing movement.
+    //    - If returned to 'In Malkhana' or 'Disposed', no alert is emitted for that split.
+    //    - Informational follow-up moves with status=null (e.g. "Court -> Scene") do NOT
+    //      silently wipe out an active pending alert for that split.
     for (const sp of caseSplits) {
-      const sm = (db.movements || [])
-        .filter(m => Number(m.splitId) === Number(sp.id))
-        .sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''));
-      const latest = sm[0];
-      if (!latest) continue;
-      const inferredStatus = inferMoveStatus(latest);
-      if (inferredStatus === 'In Malkhana' || inferredStatus === 'Disposed' || !inferredStatus) continue;
-      checkStatusOverdue(inferredStatus, latest.timestamp, latest.toLocation, sp.title || `Split #${sp.id}`);
+      const sm = caseMoves
+        .filter(m => m.splitId != null && Number(m.splitId) === Number(sp.id))
+        .sort(sortNewest);
+      const latestWithStatus = sm.find(m => inferMoveStatus(m) !== '');
+      if (!latestWithStatus) continue;
+      const inferredStatus = inferMoveStatus(latestWithStatus);
+      if (isClosedStatus(inferredStatus) || !isTrackableStatus(inferredStatus)) continue;
+      checkStatusOverdue(inferredStatus, latestWithStatus.timestamp, latestWithStatus.toLocation, sp.title || `Split #${sp.id}`);
     }
   }
 
-  // Inspection reminder
+  // Inspection reminder (DEV-ADMIN only — enforced by scopedAlertsForReq)
   {
     const last = new Date(cfg.lastInspection);
-    const next = new Date(last.getTime() + cfg.inspectionCycleDays * 86400000);
-    const days = Math.floor((next - new Date()) / 86400000);
-    out.push({
-      level: days <= 7 ? 'warn' : 'urgent',
-      title: `Quarterly inspection due — Malkhana, ${db.meta.station}`,
-      desc:  `Last inspection: ${cfg.lastInspection}. Next due: ${next.toISOString().slice(0,10)}.`,
-      days:  days <= 0 ? 'Overdue' : (days === 1 ? '1 day' : `${days} days`),
-      category: 'inspection',
-    });
+    if (Number.isFinite(last.getTime())) {
+      const next = new Date(last.getTime() + cfg.inspectionCycleDays * 86400000);
+      const days = Math.floor((next - new Date()) / 86400000);
+      out.push({
+        level: days <= 7 ? 'warn' : 'urgent',
+        title: `Quarterly inspection due — Malkhana, ${db.meta.station}`,
+        desc:  `Last inspection: ${cfg.lastInspection}. Next due: ${next.toISOString().slice(0,10)}.`,
+        days:  days <= 0 ? 'Overdue' : (days === 1 ? '1 day' : `${days} days`),
+        category: 'inspection',
+      });
+    }
   }
 
   return out;
+}
+
+function scopedAlertsForReq(req, preScopedIds) {
+  const { isDevAdmin } = reqOwnerScope(req);
+  const scopedIds = preScopedIds || new Set(allCases().filter(c => visibleCaseToReq(c, req)).map(c => c.id));
+  return getAlertIssues().filter(a => {
+    // Inspection alert has no caseId -> strictly DEV-ADMIN only.
+    if (!a.caseId) return isDevAdmin;
+    // All case/split alerts -> strictly scoped to the caller's own station.
+    return scopedIds.has(a.caseId);
+  });
 }
 
 function scanAlerts() {
@@ -1042,9 +1094,7 @@ app.get('/api/dashboard', async (req, res, next) => { try {
         time: m.timestamp,
       };
     });
-  const scopedAlerts = isDevAdmin
-    ? getAlertIssues().slice(0, 3)
-    : getAlertIssues().filter(a => a.caseId && scopedIds.has(a.caseId)).slice(0, 3);
+  const scopedAlerts = scopedAlertsForReq(req, scopedIds).slice(0, 3);
 
   res.json({
     officer: db.officer,
@@ -1302,8 +1352,8 @@ app.post('/api/upload', async (req, res) => {
   if (!isAllowed) return res.status(400).json({ error: 'Only photo, video, or PDF files are allowed' });
   const extRaw = (mime.split('/')[1] || 'bin').replace(/[^a-z0-9]+/gi, '').toLowerCase();
   const ext = extRaw === 'quicktime' ? 'mov' : extRaw === 'jpeg' ? 'jpg' : extRaw;
-  const safeName = name.replace(/[^a-z0-9._-]+/gi, '-').slice(0, 80);
-  const filename = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safeName}.${ext}`;
+  const safeBase = name.replace(/\.[^/.]+$/, '').replace(/[^a-z0-9._-]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'file';
+  const filename = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safeBase}.${ext}`;
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > 25 * 1024 * 1024) return res.status(413).json({ error: 'file too large (25MB max)' });
   const url = writeUpload(filename, buf);
@@ -1362,8 +1412,10 @@ function ensureCasePropertyFor(c) {
   if (!db.caseProperty) db.caseProperty = [];
   let cp = db.caseProperty.find(p => p.itemId && p.itemId.toLowerCase() === String(c.itemId || '').toLowerCase());
   if (!cp) {
-    cp = { itemId: c.itemId, firNo: c.firNo || c.id, receivedBy: null };
+    cp = { itemId: c.itemId, firNo: c.firNo || null, receivedBy: null };
     db.caseProperty.push(cp);
+  } else if (!cp.firNo && c.firNo) {
+    cp.firNo = c.firNo;
   }
   return cp;
 }
@@ -1609,9 +1661,10 @@ app.patch('/api/cases/:id', async (req, res, next) => {
         if (oldSec !== (newLegalSection || '') ||
             (newLegalSections !== undefined && JSON.stringify(c.legalSections || []) !== JSON.stringify(newLegalSections))) {
           if (newLegalSection) {
-            changes.push(`BNS section: ${oldSec || '—'} → ${newLegalSection} (${newLegalSectionTitle})`);
+            const titleSuffix = newLegalSectionTitle ? ` (${newLegalSectionTitle})` : '';
+            changes.push(`legal section: ${oldSec || '—'} → ${newLegalSection}${titleSuffix}`);
           } else {
-            changes.push(`BNS section: ${oldSec || '—'} → (cleared)`);
+            changes.push(`legal section: ${oldSec || '—'} → (cleared)`);
           }
           c.legalSection = newLegalSection || undefined;
           c.legalSectionTitle = newLegalSectionTitle || undefined;
@@ -1646,16 +1699,34 @@ app.patch('/api/cases/:id', async (req, res, next) => {
       }
       if ('status' in patch) {
         const v = String(patch.status);
-        if (c.status !== v) { changes.push(`status: ${c.status || '—'} → ${v}`); c.status = v; }
+        if (c.status !== v) {
+          changes.push(`status: ${c.status || '—'} → ${v}`);
+          c.status = v;
+          const cp = ensureCasePropertyFor(c);
+          cp.status = v;
+          await dbSaveCaseProperty(cp);
+        }
       }
       if (newImageUrl !== undefined) {
         const oldUrl = c.imageUrl || '';
         if ((newImageUrl || '') !== oldUrl) {
-          changes.push(`photo: ${oldUrl ? 'replaced' : 'added'}`);
+          changes.push(`photo: ${!newImageUrl ? 'removed' : oldUrl ? 'replaced' : 'added'}`);
           c.imageUrl = newImageUrl || undefined;
           // Newly-uploaded photo is user-provided; protect it from the
           // auto-generated SVG fallback that runs for cases without a photo.
           c.skipAutoImage = !!c.imageUrl;
+          const cp = ensureCasePropertyFor(c);
+          cp.photoUrl = newImageUrl || null;
+          if (!newImageUrl && Array.isArray(cp._fields)) {
+            cp._fields = cp._fields.filter(f => !/attachment|photo|evidence_file/i.test(f.key || ''));
+          }
+          if (!newImageUrl && pool) {
+            await pool.query(
+              `DELETE FROM case_property_fields WHERE item_id = $1 AND field_key ~* '(attachment|photo|evidence_file)'`,
+              [c.itemId]
+            );
+          }
+          await dbSaveCaseProperty(cp);
         }
       }
       // firNo (the visible FIR/DD number) — editable so a blank FIR entered at
@@ -1668,6 +1739,9 @@ app.patch('/api/cases/:id', async (req, res, next) => {
         if (c.firNo !== v) {
           changes.push(`FIR/DD: ${c.firNo || '—'} → ${v || '—'}`);
           c.firNo = v || undefined;
+          const cp = ensureCasePropertyFor(c);
+          cp.firNo = v || null;
+          await dbSaveCaseProperty(cp);
         }
       }
       // receivedBy / firDate / imageUrl touch sibling tables — handle
@@ -2304,6 +2378,19 @@ app.post('/api/cases/:id/splits', async (req, res, next) => {
       .filter(x => x.title);
     if (!cleaned.length) { const e = new Error('at least one split with a title is required'); e.status = 400; throw e; }
 
+    // Reject non-numeric quantities when a Qty: value is provided.
+    for (const x of cleaned) {
+      const qm = String(x.description || '').match(/Qty:\s*([^·]+)/i);
+      if (qm) {
+        const qVal = qm[1].trim();
+        if (qVal && !parseQtyServer(qVal)) {
+          const e = new Error(`Invalid split quantity "${qVal}" for "${x.title}" — enter a valid number (e.g. "250 g" or "2").`);
+          e.status = 400;
+          throw e;
+        }
+      }
+    }
+
     // Enforce sum(existing + new split quantities) <= total item quantity when parseable.
     const totalParsed = parseQtyServer(c.quantity);
     if (totalParsed) {
@@ -2394,8 +2481,13 @@ app.post('/api/movements', async (req, res, next) => {
       splitId:      b.splitId != null ? (Number(b.splitId) || null) : null,
     };
     await mutate(d => { d.movements.push(movement); });
-    if (b.setStatus && STATUSES.includes(b.setStatus)) {
+    // Only update the main case & case_property status for main-branch movements
+    // (split movements track their own status on the movement row).
+    if (movement.splitId == null && b.setStatus && STATUSES.includes(b.setStatus)) {
       await mutate(d => { const x = d.cases.find(y => y.id === b.caseId); if (x) x.status = b.setStatus; });
+      const cp = ensureCasePropertyFor(c);
+      cp.status = b.setStatus;
+      await dbSaveCaseProperty(cp);
     }
     const updatedCase = await getCase(b.caseId);
     const finalCase = withFreshSectionName(updatedCase || c, getDb());
@@ -2488,6 +2580,9 @@ app.post('/api/scan', async (req, res, next) => {
       await mutate(d => { d.movements.push(movement); });
       if (b.setStatus && STATUSES.includes(b.setStatus)) {
         await mutate(d => { const x = d.cases.find(y => y.id === c.id); if (x) x.status = b.setStatus; });
+        const cp = ensureCasePropertyFor(c);
+        cp.status = b.setStatus;
+        await dbSaveCaseProperty(cp);
       }
       const finalCase = withFreshSectionName(await getCase(c.id) || c, getDb());
       await auditMm(req, 'scan.record', c.id, `Scan + movement: ${movement.fromLocation} → ${movement.toLocation}${b.setStatus ? ` (status → ${b.setStatus})` : ''}`);
@@ -3883,12 +3978,7 @@ app.get('/api/audit', (req, res) => {
 // =================== API: alerts ===================
 
 app.get('/api/alerts', (req, res) => {
-  const { isDevAdmin } = reqOwnerScope(req);
-  const scopedIds = new Set(allCases().filter(c => visibleCaseToReq(c, req)).map(c => c.id));
-  res.json(getAlertIssues().filter(a => {
-    if (!a.caseId) return isDevAdmin;
-    return scopedIds.has(a.caseId);
-  }));
+  res.json(scopedAlertsForReq(req));
 });
 
 app.get('/api/alerts/config', (_req, res) => {

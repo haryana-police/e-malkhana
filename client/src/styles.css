@@ -2722,7 +2722,8 @@ tr.row-clickable:focus-visible { box-shadow: inset 2px 0 0 var(--khaki); }
 
 .rc-grid{ display:grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap:10px 14px; }
 .rc-grid label{ display:flex; flex-direction:column; gap:4px; font-size:10.5px; color: var(--slate-soft); text-transform:uppercase; letter-spacing:0.06em; font-weight:600; }
-.rc-grid label.full{ grid-column: 1 / -1; }
+.rc-grid label.full,
+.rc-grid .full{ grid-column: 1 / -1; min-width: 0; max-width: 100%; }
 .rc-opt{ text-transform:none; letter-spacing:0; font-weight:500; color: var(--slate-soft); opacity:0.7; font-size:10px; }
 .rc-grid input, .rc-grid select, .rc-grid textarea{
   font-family:'IBM Plex Sans', sans-serif; font-size:13px; color: var(--slate);
@@ -9179,6 +9180,7 @@ table.movements-table tbody tr:hover td{
   }
   .form-card.rc .rc-type-field,
   .form-card.rc .rc-grid > label.full,
+  .form-card.rc .rc-grid > .full,
   .form-card.rc .rc-grid > label:has(.fir-typeahead){
     grid-column: 1 / -1 !important;
   }
@@ -11651,6 +11653,252 @@ label.other-station-box{
   padding-right: 8px;
 }
 
+/* ============ LEGAL SECTION PICKER (ACT DROPDOWN + CLICK-TO-ADD) ============ */
+.lsp-header-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--khaki-ink);
+  margin-bottom: 8px;
+}
+.lsp-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.lsp-controls {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 10px;
+  align-items: end;
+}
+@media (max-width: 680px) {
+  .lsp-controls {
+    grid-template-columns: 1fr;
+  }
+}
+.lsp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.lsp-sub-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--slate-soft);
+}
+.lsp-select,
+.lsp-search {
+  width: 100%;
+  height: 38px;
+  border: 1.5px solid #d5cab0;
+  border-radius: 8px;
+  background: #fff;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--ink-navy);
+  outline: none;
+  box-sizing: border-box;
+}
+.lsp-select:focus,
+.lsp-search:focus {
+  border-color: var(--ink-navy);
+}
+.lsp-list {
+  border: 1px solid #dfd3b5;
+  border-radius: 9px;
+  background: #fff;
+  height: 240px;
+  max-height: 240px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lsp-row {
+  width: 100%;
+  min-width: 0;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid #efe7d2;
+  border-radius: 7px;
+  background: #fff;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.lsp-row:hover {
+  background: #f8f4e8;
+  border-color: #cfc19e;
+}
+.lsp-row.picked {
+  background: #eff6ff;
+  border-color: #60a5fa;
+}
+.lsp-no {
+  flex-shrink: 0;
+  min-width: 92px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ink-navy);
+  background: #f1ead6;
+  border: 1px solid #dfd3b5;
+  border-radius: 6px;
+  padding: 3px 8px;
+  text-align: center;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+}
+.lsp-row.picked .lsp-no {
+  background: var(--ink-navy);
+  color: #f6dc8b;
+  border-color: var(--ink-navy);
+}
+.lsp-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-navy);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lsp-mark {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--slate-soft);
+  background: #f5f0e2;
+}
+.lsp-row.picked .lsp-mark {
+  background: #1d4ed8;
+  color: #fff;
+}
+.lsp-empty {
+  padding: 10px;
+  font-size: 12px;
+  color: var(--slate-soft);
+  font-style: italic;
+}
+.lsp-foot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.lsp-hint {
+  font-size: 11px;
+  color: var(--khaki-ink);
+}
+.lsp-hide-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ink-navy);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0;
+}
+.lsp-selected {
+  padding: 9px 11px;
+  background: #fbf7ec;
+  border: 1px solid #dfd3b5;
+  border-radius: 9px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: 7px;
+  height: 68px;
+  max-height: 68px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+.lsp-sel-empty {
+  font-size: 12px;
+  color: var(--slate-soft);
+  font-style: italic;
+}
+.lsp-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  background: #fff;
+  border: 1px solid #d5cab0;
+  border-radius: 7px;
+  padding: 3px 6px 3px 8px;
+}
+.lsp-group-act {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-navy);
+  margin-right: 2px;
+}
+.lsp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+.lsp-chip.locked {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1e3a8a;
+}
+.lsp-chip button {
+  border: 0;
+  background: transparent;
+  color: #1e3a8a;
+  font-weight: 900;
+  cursor: pointer;
+  padding: 0 1px;
+  font-size: 12px;
+  line-height: 1;
+}
+.lsp-clear-all {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: #b91c1c;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 /* ============ CENTERED CASE-PROPERTY ACTION MODALS ============ */
 .overlay.overlay-center{
   display: flex !important;
@@ -13303,4 +13551,18 @@ body,
   .login-v4-sec{ padding: 20px; }
   .login-v4-sec-quick{ border-left: 0; border-top: 2px dashed var(--lv4-l); }
   .login-v4-list{ max-height: 260px; }
+}
+
+/* Clickable empty Seized Items drop zone (Step 2 of Register Property) */
+.rc-empty.rc-empty-clickable{
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+.rc-empty.rc-empty-clickable:hover{
+  border-color: #8C7A3C;
+  background: #fdf6e3;
+}
+.rc-empty.rc-empty-clickable:focus-visible{
+  outline: 2px solid #8C7A3C;
+  outline-offset: 2px;
 }

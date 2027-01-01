@@ -9,6 +9,8 @@ import { MovementForm, type MovementFormData } from './MovementForm';
 import { CameraCaptureModal } from './CameraCaptureModal';
 import { SplitModal } from './SplitModal';
 import { SearchableSelect } from './SearchableSelect';
+import { LegalSectionPicker, type PickedLegalSection } from './LegalSectionPicker';
+import { lsKey } from '../legalActs';
 import {
   classifyNdps, type NdpsClass,
 } from '../categories';
@@ -719,6 +721,12 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
         edPhotoDataUrl === null
           ? undefined
           : (edPhotoDataUrl === '' ? null : edPhotoDataUrl);
+
+      if (imageUrlOverride === null && Array.isArray(cpPatch.fields)) {
+        cpPatch.fields = cpPatch.fields.filter(
+          (f: { key?: string }) => !/attachment|photo|evidence_file/i.test(f.key || '')
+        );
+      }
 
       const updated = await api.updateCase(caseRow.id, {
         itemType:       itemType,
@@ -1486,14 +1494,6 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
         );
       })()}
 
-      {/* Footer (printed-style) + back link, all inside the scaling sheet */}
-      <div className="case-a4-footer">
-        <span>e-Malkhana · Case Detail · {recordType} {c.id}</span>
-        <span className="case-a4-footer-right">
-          <Link to="/caseproperty" className="btn ghost small">← Back to register</Link>
-          <span className="case-a4-footer-ts">{escapeHtml(new Date().toLocaleString('en-IN'))}</span>
-        </span>
-      </div>
     </div>
 
       {/* ============================================================
@@ -1773,13 +1773,21 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
               <section className="rc-group">
                 <div className="rc-group-title">Legal Section</div>
                 <div className="rc-grid">
-                  <label className="full">Section (U/S Legal Section) — multiple allowed
-                    <input
-                      value={edUs}
-                      onChange={e => setEdUs(e.target.value)}
-                      placeholder="e.g. 244, 245 or BNS 101"
+                  <div className="full">
+                    <div className="lsp-header-lbl">Section (U/S Legal Section) — multiple allowed</div>
+                    <LegalSectionPicker
+                      value={(edUs || '')
+                        .split(',')
+                        .map(s => s.trim())
+                        .filter(Boolean)
+                        .map(tok => {
+                          const m = tok.match(/^([A-Za-z][A-Za-z0-9./-]*?)\s*[: ]\s*(.+)$/);
+                          if (m) return { actCode: m[1].toUpperCase(), sectionNo: m[2].trim(), title: '' };
+                          return { actCode: 'BNS', sectionNo: tok, title: '' };
+                        }) as PickedLegalSection[]}
+                      onChange={next => setEdUs(next.map(s => lsKey(s.actCode, s.sectionNo)).join(', '))}
                     />
-                  </label>
+                  </div>
                 </div>
               </section>
 

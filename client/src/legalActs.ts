@@ -39,21 +39,83 @@ interface RawLegalSection {
 }
 const DATA = raw as unknown as RawLegalSection[];
 
-export const LEGAL_SECTIONS: LegalSection[] = DATA.map(r => ({
-  actCode: r.act_code,
-  actName: r.act_name,
-  actYear: r.act_year,
-  actLabel: r.act_label,
-  sectionNo: r.section_no,
-  title: r.title,
-  category: r.category,
-}));
+export const LEGAL_SECTIONS: LegalSection[] = (() => {
+  const seen = new Set<string>();
+  const out: LegalSection[] = [];
+  for (const r of DATA) {
+    const key = `${r.act_code}:${r.section_no}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      actCode: r.act_code,
+      actName: r.act_name,
+      actYear: r.act_year,
+      actLabel: r.act_label,
+      sectionNo: r.section_no,
+      title: r.title,
+      category: r.category,
+    });
+  }
+  return out;
+})();
 
-// Act catalogue in display order — derived from data so it always matches
-// what's actually present.  Sort by year desc, then alpha.
-export const ACTS: { code: string; name: string; year: number; label: string; count: number }[] = (() => {
+/** UI-only filter for the manual picker: hides preliminary/definition/
+ *  application/commencement/extent rows, administrative rule-making/repeal/
+ *  audit/good-faith rows, PDF-extraction junk rows (years & DCA book titles),
+ *  and genuinely [Omitted]/[Repealed] sections.  Footnote-corrupted active
+ *  sections (e.g. DP 4, PCACT 7, ITPA 3-13, ARMS 3-10) stay visible, and
+ *  LEGAL_SECTIONS / backend JSON stay untouched for CMS auto-fill & history. */
+export function isHiddenInPicker(s: LegalSection): boolean {
+  const t = (s.title || '').trim();
+  const m = String(s.sectionNo || '').match(/^(\d+)/);
+  const n = m ? parseInt(m[1], 10) : 0;
+
+  // Group 3: PDF-extraction junk rows (years, cross-refs, DCA book titles)
+  if (n >= 1800) return true;
+  if (s.actCode === 'JJ' && n === 359) return true;
+  if (s.actCode === 'PCACT' && n === 617) return true;
+  if (s.actCode === 'IT' && n === 195) return true;
+  if (s.actCode === 'CrPC' && n === 509) return true;
+  if (s.actCode === 'DV' && s.sectionNo === '498A') return true;
+  if (s.actCode === 'ITPA' && n === 262) return true;
+  if (s.actCode === 'UAPA' && n === 1373) return true;
+  if (s.actCode === 'DCA' && n >= 55 && n <= 83) return true;
+  if (/^\(\d+ of \d{4}\)/.test(t)) return true;
+
+  // Group 1: Short title / definition / application / commencement / extent
+  const keepSubstantiveDef =
+    /criminal conspiracy|explosive|private defen[cs]e/i.test(t) ||
+    /^application to (high )?court|^procedure when after commencement|^commencement of period|^interpretation of evidence|^evidence as to meaning/i.test(t);
+  if (
+    !keepSubstantiveDef &&
+    /^(short title|definitions?|interpretation|general explanations?|construction of references|extent|commencement|application of|\[?definition of)\b/i.test(t)
+  ) {
+    return true;
+  }
+
+  // Group 2: Rules / regulations / remove difficulties / repeal & savings / audit / grants / good faith
+  const keepPublicServantOffence =
+    /public servant (voluntarily|negligently|disobeying|framing|unlawfully|concealing|omitting|taking)/i.test(t) ||
+    /assaulting|obstructing|personating|wearing garb|false (statement|information)|refusing|omission to|resistance to/i.test(t);
+  if (
+    !keepPublicServantOffence &&
+    /\b(power\b.{0,35}\bmake (rules|regulations|orders|scheme)|power to remove difficulties|rules?\b.{0,25}\b(to be laid|laid before)|laying of rules|repeals?\b.{0,15}\bsavings?|repeal of|savings?$|protection of action taken in good faith|act not in derogation|effect of laws inconsistent|bar of jurisdiction|annual report|accounts and audit|audit of accounts|term of office|salaries and allowances|vacancies,? etc|grants by (central|state) government|budget|delegation of powers?)\b/i.test(t)
+  ) {
+    return true;
+  }
+
+  // Group 4 (surgical): genuinely [Omitted] / [Repealed] sections only
+  if (/^\[(omitted|repealed)\.?\]$/i.test(t)) return true;
+  if (/^\[.+\]\s*(omitted|rep\.)\b/i.test(t)) return true;
+
+  return false;
+}
+
+export const PICKER_LEGAL_SECTIONS: LegalSection[] = LEGAL_SECTIONS.filter(s => !isHiddenInPicker(s));
+
+function buildActs(list: LegalSection[]): { code: string; name: string; year: number; label: string; count: number }[] {
   const m = new Map<string, { name: string; year: number; label: string; count: number }>();
-  for (const r of LEGAL_SECTIONS) {
+  for (const r of list) {
     const e = m.get(r.actCode);
     if (e) e.count++;
     else m.set(r.actCode, { name: r.actName, year: r.actYear, label: r.actLabel, count: 1 });
@@ -61,7 +123,12 @@ export const ACTS: { code: string; name: string; year: number; label: string; co
   return [...m.entries()]
     .map(([code, v]) => ({ code, ...v }))
     .sort((a, b) => b.year - a.year || a.code.localeCompare(b.code));
-})();
+}
+
+// Act catalogue in display order — derived from data so it always matches
+// what's actually present.  Sort by year desc, then alpha.
+export const ACTS: { code: string; name: string; year: number; label: string; count: number }[] = buildActs(LEGAL_SECTIONS);
+export const PICKER_ACTS: { code: string; name: string; year: number; label: string; count: number }[] = buildActs(PICKER_LEGAL_SECTIONS);
 
 /** Stable id for a (act_code, section_no) tuple — used in chips + payloads. */
 export function lsKey(act: string, sec: string): string {
@@ -82,9 +149,10 @@ export function lsDisplay(s: { actCode: string; sectionNo: string; title: string
 }
 
 export interface TypeaheadOptions {
-  query: string;        // live search text
-  act?: string | null;  // optional act filter (e.g. "BNS")
-  limit?: number;       // max results (default 20)
+  query: string;           // live search text
+  act?: string | null;     // optional act filter (e.g. "BNS")
+  limit?: number | null;   // max results; omit/null/0/Infinity = no limit
+  excludeHidden?: boolean; // when true, exclude picker-hidden non-substantive/junk/omitted rows
   /** When true, the result list must begin with `act_code + section_no` prefix
    *  matches before any title contains matches. Default true. */
   preferSectionNo?: boolean;
@@ -95,11 +163,13 @@ export interface TypeaheadOptions {
  *  match beats title match for short numeric queries. */
 export function searchLegalSections(opts: TypeaheadOptions): LegalSection[] {
   const q = (opts.query || '').trim().toLowerCase();
-  const limit = opts.limit ?? 20;
+  const max = opts.limit;
+  const hasLimit = typeof max === 'number' && Number.isFinite(max) && max > 0;
   const act = opts.act || null;
-  let pool = act ? LEGAL_SECTIONS.filter(s => s.actCode === act) : LEGAL_SECTIONS;
+  const base = opts.excludeHidden ? PICKER_LEGAL_SECTIONS : LEGAL_SECTIONS;
+  const pool = act ? base.filter(s => s.actCode === act) : base;
   if (!q) {
-    return pool.slice(0, limit);
+    return hasLimit ? pool.slice(0, max) : pool;
   }
   const exact: LegalSection[] = [];
   const starts: LegalSection[] = [];
@@ -114,5 +184,6 @@ export function searchLegalSections(opts: TypeaheadOptions): LegalSection[] {
     else if (no.startsWith(q) || codeNo.startsWith(q) || title.startsWith(q)) starts.push(s);
     else if (title.includes(q) || cat.includes(q) || no.includes(q) || code.includes(q)) contains.push(s);
   }
-  return [...exact, ...starts, ...contains].slice(0, limit);
+  const all = [...exact, ...starts, ...contains];
+  return hasLimit ? all.slice(0, max) : all;
 }

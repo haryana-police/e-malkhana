@@ -4,19 +4,13 @@ import type { RackItem, BnsSection, User, FirMaster, CategoryOfItem, CategoryFie
 import { classifyNdps, getCategory, ITEM_CATEGORIES, type CategoryField } from '../categories';
 import { CameraCaptureModal } from './CameraCaptureModal';
 import { SearchableSelect } from './SearchableSelect';
+import { LegalSectionPicker, type PickedLegalSection } from './LegalSectionPicker';
 import {
   ACTS, LEGAL_SECTIONS, searchLegalSections, lsKey, lsDisplay,
   type LegalSection,
 } from '../legalActs';
 
-// One picked section in the multi-select chip list.
-interface PickedLegalSection {
-  actCode: string;
-  sectionNo: string;
-  title: string;
-  /** True when auto-filled from a smart-CMS FIR (cannot be edited or deleted). */
-  locked?: boolean;
-}
+// One picked section in the multi-select chip list (re-exported from LegalSectionPicker).
 
 // Local lookup over the DB-loaded category list (replaces static getCategory).
 function getCat(list: CategoryOfItem[] | null, id: string | null | undefined): CategoryOfItem | undefined {
@@ -634,9 +628,12 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
     return [];
   }
 
+  const stepChangedAtRef = useRef<number>(0);
+
   function goNext() {
     const e = validateStep1();
     if (e.length) { setErrors(e); setMsg({ kind: 'error', text: e[0] }); return; }
+    stepChangedAtRef.current = Date.now();
     setErrors([]); setMsg(null); setStep(2);
   }
 
@@ -644,6 +641,10 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
     e.preventDefault();
     if (step === 1) {
       goNext();
+      return;
+    }
+    // Guard against the same click that transitioned Step 1 -> Step 2 accidentally submitting.
+    if (Date.now() - stepChangedAtRef.current < 400) {
       return;
     }
     const e1 = validateStep1(); const e2 = validateStep2();
@@ -814,7 +815,16 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                           type="radio"
                           name="recordType"
                           checked={recordType === 'FIR'}
-                          onChange={() => { setRecordType('FIR'); setFirExists(null); setFirLoaded(false); setFirOpen(false); setFirHits([]); }}
+                          onChange={() => {
+                            if (recordType === 'FIR') return;
+                            setRecordType('FIR');
+                            setCmsPick(null); setFirNo(''); setFirExists(null); setFirLoaded(false);
+                            setFirDate(''); setFirTime(''); setDdDate(''); setDdTime('');
+                            setFirDateLocked(false); setDdDateLocked(false);
+                            setActualSeizureDdNo(''); setActualSeizureDate(''); setActualSeizureTime(''); setActualSeizureLocked(false);
+                            if (legalSections.some(s => s.locked)) setLegalSections([]);
+                            setFirOpen(false); setFirHits([]);
+                          }}
                         />
                         <span>FIR</span>
                       </label>
@@ -823,7 +833,16 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                           type="radio"
                           name="recordType"
                           checked={recordType === 'DD'}
-                          onChange={() => { setRecordType('DD'); setFirExists(null); setFirLoaded(false); setFirOpen(false); setFirHits([]); }}
+                          onChange={() => {
+                            if (recordType === 'DD') return;
+                            setRecordType('DD');
+                            setCmsPick(null); setFirNo(''); setFirExists(null); setFirLoaded(false);
+                            setFirDate(''); setFirTime(''); setDdDate(''); setDdTime('');
+                            setFirDateLocked(false); setDdDateLocked(false);
+                            setActualSeizureDdNo(''); setActualSeizureDate(''); setActualSeizureTime(''); setActualSeizureLocked(false);
+                            if (legalSections.some(s => s.locked)) setLegalSections([]);
+                            setFirOpen(false); setFirHits([]);
+                          }}
                         />
                         <span>DD (Daily Diary)</span>
                       </label>
@@ -856,6 +875,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                               setCmsPick(null); setFirNo(''); setFirExists(null); setFirLoaded(false);
                               setFirDate(''); setFirTime(''); setDdDate(''); setDdTime('');
                               setFirDateLocked(false); setDdDateLocked(false);
+                              setActualSeizureDdNo(''); setActualSeizureDate(''); setActualSeizureTime(''); setActualSeizureLocked(false);
                               if (legalSections.some(s => s.locked)) setLegalSections([]);
                               setFirOpen(false);
                             }}
@@ -1046,83 +1066,15 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
               {/* --- Legal sections group --- */}
               <section className="rc-group">
                 <div className="rc-grid">
-                  <label className="full" ref={legalBoxRef}>
-                    Section (U/S legal section) — {legalSections.some(s => s.locked) ? '🔒 Locked from smart-CMS FIR (read-only)' : 'multiple allowed'}
-                    <div className="legal-typeahead">
-                      <div className="legal-typeahead-row">
-                        <select
-                          className="legal-act-pick"
-                          value={legalAct}
-                          disabled={legalSections.some(s => s.locked)}
-                          onChange={e => { setLegalAct(e.target.value); setLegalOpen(true); setLegalQuery(''); }}
-                          aria-label="Act"
-                        >
-                          <option value="">All acts</option>
-                          {ACTS.map(a => (
-                            <option key={a.code} value={a.code}>{a.label} ({a.count})</option>
-                          ))}
-                        </select>
-                        <input
-                          className="legal-q"
-                          value={legalQuery}
-                          disabled={legalSections.some(s => s.locked)}
-                          placeholder={legalSections.some(s => s.locked) ? 'Auto-filled from smart-CMS FIR — cannot edit or delete' : legalSections.length ? 'Add another section…' : `Type section no. or title, e.g. 101, "murder", "rape" — ${ACTS[0]?.label || ''}, ${ACTS[1]?.label || ''}, ${ACTS[2]?.label || ''}…`}
-                          onChange={e => { setLegalQuery(e.target.value); setLegalOpen(true); }}
-                          onFocus={() => { if (!legalSections.some(s => s.locked)) setLegalOpen(true); }}
-                          onKeyDown={onLegalKeyDown}
-                          autoComplete="off" spellCheck={false}
-                          role="combobox" aria-expanded={legalOpen} aria-autocomplete="list" aria-controls="legal-hits"
-                        />
-                      </div>
-                      {legalOpen && !legalSections.some(s => s.locked) && (
-                        <div className="legal-hits" id="legal-hits" role="listbox">
-                          {legalHits.length === 0 && (
-                            <div className="legal-empty">
-                              No match for “{legalQuery || '…'}”{legalAct ? ` in ${legalAct}` : ''}.
-                            </div>
-                          )}
-                          {legalHits.map((s, i) => {
-                            const picked = legalSections.some(x => x.actCode === s.actCode && x.sectionNo === s.sectionNo);
-                            return (
-                              <div key={`${s.actCode}:${s.sectionNo}`} role="option" aria-selected={i === legalActive}
-                                className={`legal-hit${i === legalActive ? ' active' : ''}${picked ? ' picked' : ''}`}
-                                onMouseDown={(e) => { e.preventDefault(); if (!picked) addLegal(s); }}
-                                onMouseEnter={() => setLegalActive(i)} title={s.title}>
-                                <span className="legal-no">{s.actCode}&nbsp;{s.sectionNo}</span>
-                                <span className="legal-title">{s.title}</span>
-                                {s.category && <span className="legal-cat">{s.category}</span>}
-                                {picked && <span className="legal-tick">✓</span>}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
+                  <div className="full">
+                    <div className="lsp-header-lbl">
+                      Section (U/S legal section) — {legalSections.some(s => s.locked) ? '🔒 Locked from smart-CMS FIR (read-only)' : 'multiple allowed'}
                     </div>
-                    {legalSections.length > 0 && (
-                      <div
-                        className="legal-chips"
-                        style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 8, marginTop: 8 }}
-                      >
-                        {legalSections.map(s => (
-                          <span
-                            key={lsKey(s.actCode, s.sectionNo)}
-                            className="legal-chip"
-                            style={{
-                              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-                              padding: '8px 12px', borderRadius: 6, lineHeight: 1.4, whiteSpace: 'normal',
-                              ...(s.locked ? { background: '#eff6ff', border: '1px solid #93c5fd', color: '#1e3a8a' } : {}),
-                            }}
-                            title={s.locked ? 'Locked from smart-CMS FIR — cannot edit or delete' : undefined}
-                          >
-                            <span>{s.locked ? '🔒 ' : ''}<b>{s.actCode} {s.sectionNo}</b>{s.title ? ` — ${s.title}` : ''}</span>
-                            {!s.locked && (
-                              <button type="button" className="legal-chip-x" onClick={() => removeLegal(s.actCode, s.sectionNo)} aria-label={`Remove ${s.actCode} ${s.sectionNo}`}>×</button>
-                            )}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </label>
+                    <LegalSectionPicker
+                      value={legalSections}
+                      onChange={setLegalSections}
+                    />
+                  </div>
                 </div>
               </section>
 
@@ -1152,9 +1104,21 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
               )}
 
               {items.length === 0 && (
-                <div className="rc-empty">
+                <div
+                  className="rc-empty rc-empty-clickable"
+                  role="button"
+                  tabIndex={0}
+                  onClick={addItem}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      addItem();
+                    }
+                  }}
+                  title="Click to add a seized article"
+                >
                   <div className="rc-empty-ic">📦</div>
-                  <p>No items yet — click <b>“+ Add Item”</b> to add each seized article.</p>
+                  <p>No items yet — click here or <b>“+ Add Item”</b> to add each seized article.</p>
                 </div>
               )}
 
@@ -1429,13 +1393,13 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
         <div className="rc-actions">
           {step === 1 ? (
             <>
-              <button type="button" className="btn ghost" onClick={() => { reset(); onClose(); }} disabled={busy}>Cancel</button>
-              <button type="button" className="btn" onClick={goNext} disabled={busy}>Next: Add Items →</button>
+              <button key="btn-cancel" type="button" className="btn ghost" onClick={() => { reset(); onClose(); }} disabled={busy}>Cancel</button>
+              <button key="btn-next" type="button" className="btn" onClick={goNext} disabled={busy}>Next: Add Items →</button>
             </>
           ) : (
             <>
-              <button type="button" className="btn ghost" onClick={() => setStep(1)} disabled={busy}>← Back</button>
-              <button type="submit" className="btn" disabled={busy || items.length === 0}>
+              <button key="btn-back" type="button" className="btn ghost" onClick={() => setStep(1)} disabled={busy}>← Back</button>
+              <button key="btn-submit" type="submit" className="btn" disabled={busy || items.length === 0}>
                 {busy ? 'Saving…' : `Register ${items.length || ''} Item(s) & Generate Tags`}
               </button>
             </>

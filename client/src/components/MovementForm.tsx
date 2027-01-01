@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { CameraCaptureModal } from './CameraCaptureModal';
 import { SearchableSelect } from './SearchableSelect';
 import type { CaseRow, CaseStatus, MovementLogRow, MovementType } from '../types';
 
@@ -91,9 +92,9 @@ export function MovementForm(props: Props) {
   const [attached, setAttached]           = useState<{ name: string; url: string } | null>(null);
   const [uploading, setUploading]         = useState(false);
   const [uploadErr, setUploadErr]         = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen]       = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   // Load the Movement Types vocabulary once.  This is the single source of
   // truth for the status dropdown, the To-location suggestions, and the
@@ -168,13 +169,13 @@ export function MovementForm(props: Props) {
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
-      if (cameraInputRef.current) cameraInputRef.current.value = '';
     }
   }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (requireStatus && !toStatus) return;
+    if (isSameStatus || isSameLocation) return;
     const finalLocation = toStatus === 'Transfer'
       ? (stationPick === OTHER_STATION_VAL ? otherStation.trim() : stationPick.trim())
       : (toLocation || '');
@@ -190,23 +191,67 @@ export function MovementForm(props: Props) {
     });
   }
 
+  const curStatus = (caseRow?.status || '').trim();
+  const normFrom = (fromLocation || '').trim().toLowerCase();
+  const effectiveTo = (toStatus === 'Transfer'
+    ? (stationPick === OTHER_STATION_VAL ? otherStation.trim() : stationPick.trim())
+    : toLocation).trim();
+  const isSameStatus = Boolean(curStatus && toStatus && toStatus.trim().toLowerCase() === curStatus.toLowerCase());
+  const isSameLocation = Boolean(
+    normFrom && normFrom !== '—' && effectiveTo && effectiveTo.toLowerCase() === normFrom
+  );
+  const selectableStatuses = curStatus
+    ? typeStatuses.filter(s => s.trim().toLowerCase() !== curStatus.toLowerCase())
+    : typeStatuses;
+
   return (
     <form onSubmit={handleSubmit}>
       <div className="form-grid">
-        {/* FROM — auto previous location (read-only) */}
+        {/* FROM — auto previous location (read-only) with current status badge */}
         <label className="full">
           From (previous location)
-          <input value={fromLocation || '—'} readOnly disabled
-            style={{ background: '#f3f1ea', color: '#5a6678' }} />
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              background: '#f3f1ea',
+              border: '1px solid #ddd4be',
+              borderRadius: 8,
+              padding: '8px 12px',
+              fontSize: 13,
+              fontWeight: 700,
+              color: '#0a2540',
+            }}
+          >
+            <span>{fromLocation || '—'}</span>
+            {curStatus && (
+              <span
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: 800,
+                  background: '#e0f2fe',
+                  color: '#0369a1',
+                  border: '1px solid #bae6fd',
+                  borderRadius: 999,
+                  padding: '2px 9px',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Current: {curStatus}
+              </span>
+            )}
+          </div>
         </label>
 
-        {/* MOVE TO STATUS — Movement Types vocabulary (word-prefix searchable) */}
+        {/* MOVE TO STATUS — Movement Types vocabulary (current status excluded) */}
         <label className="full">
           Move to status
           <SearchableSelect
             value={toStatus}
             onChange={applyStatusDefaults}
-            options={typeStatuses.map(s => ({ value: s, label: s }))}
+            options={selectableStatuses.map(s => ({ value: s, label: s }))}
             placeholder="— pick a status / movement type —"
             required={requireStatus}
             disabled={busy}
@@ -267,11 +312,22 @@ export function MovementForm(props: Props) {
               placeholder="Destination (from Manage Movements)"
               required
               disabled={busy}
+              style={isSameLocation ? { borderColor: '#b91c1c', background: '#fef2f2' } : undefined}
             />
             <datalist id="mv-loc-suggestions">
               {locSuggestions.map((l, i) => <option key={i} value={l} />)}
             </datalist>
           </label>
+        )}
+
+        {(isSameStatus || isSameLocation) && (
+          <div className="full">
+            <div className="form-msg show error" style={{ margin: 0 }}>
+              {isSameStatus
+                ? `Cannot move to "${curStatus}" — item is already in that status.`
+                : `Destination ("${effectiveTo}") cannot be the same as previous location ("${fromLocation}").`}
+            </div>
+          </div>
         )}
 
         {/* MOVED BY */}
@@ -293,15 +349,11 @@ export function MovementForm(props: Props) {
           Attach document
           <div className="attach-row" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn ghost small"
-              onClick={() => cameraInputRef.current?.click()}
+              onClick={() => setCameraOpen(true)}
               disabled={uploading || busy}>📷 Camera</button>
             <button type="button" className="btn ghost small"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading || busy}>📎 From device</button>
-            {/* camera: capture attribute opens the native camera on mobile */}
-            <input ref={cameraInputRef} type="file" accept="image/*"
-              capture="environment" style={{ display: 'none' }}
-              onChange={e => onPickFile(e.target.files?.[0])} disabled={uploading || busy} />
             <input ref={fileInputRef} type="file"
               accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip"
               style={{ display: 'none' }}
@@ -327,10 +379,16 @@ export function MovementForm(props: Props) {
         {onCancel && (
           <button type="button" className="btn ghost" onClick={onCancel} disabled={busy}>Cancel</button>
         )}
-        <button type="submit" className="btn" disabled={busy || (requireStatus && !toStatus)}>
+        <button type="submit" className="btn" disabled={busy || isSameStatus || isSameLocation || (requireStatus && !toStatus)}>
           {busy ? 'Recording…' : submitLabel}
         </button>
       </div>
+      <CameraCaptureModal
+        open={cameraOpen}
+        title="Capture Movement Document"
+        onClose={() => setCameraOpen(false)}
+        onCapture={(_dataUrl, file) => { onPickFile(file); }}
+      />
     </form>
   );
 }
