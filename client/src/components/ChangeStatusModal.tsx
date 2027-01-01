@@ -66,7 +66,8 @@ export function ChangeStatusModal({ open, caseRow, onClose, onChanged }: Props) 
 
   const activeSplit = logSplitId != null ? splits.find(s => s.id === logSplitId) : null;
   const mainQty = (caseRow as any)?.remainingQty || (caseRow as any)?.remainingQuantity || (caseRow as any)?.quantity || '';
-  const activeQtyLabel = activeSplit ? splitQtyText(activeSplit.description) : mainQty;
+  const rawQtyLabel = String(activeSplit ? splitQtyText(activeSplit.description) : mainQty).trim();
+  const activeQtyLabel = rawQtyLabel && rawQtyLabel !== '—' && rawQtyLabel !== '-' && rawQtyLabel !== '–' ? rawQtyLabel : '';
 
   function reset() {
     setMsg(null);
@@ -117,12 +118,19 @@ export function ChangeStatusModal({ open, caseRow, onClose, onChanged }: Props) 
     <div className={`overlay${open ? ' open overlay-center' : ''}`} onClick={e => {
       if (e.target === e.currentTarget && !busy) { reset(); onClose(); }
     }}>
-      <div className="form-card cpd-center-card cpd-card-md">
-        <button type="button" className="tag-close" onClick={() => { reset(); onClose(); }} aria-label="Close">✕</button>
-        <h3>{logSplitId != null ? 'Change Status for Split' : 'Change Status'} — {caseRow.id}</h3>
-        <div className="sub">
-          {caseRow.itemType} &nbsp;·&nbsp; <b>Current status: {caseRow.status}</b> &nbsp;·&nbsp; {caseRow.sectionName}
+      <div className="form-card cpd-center-card cpd-card-md cpd-modal-v2">
+        <div className="cpd-modal-head">
+          <div className="cpd-modal-head-text">
+            <h3 className="cpd-modal-title">{logSplitId != null ? 'Change status for split' : 'Change status'}</h3>
+            <div className="cpd-modal-id">{caseRow.id}</div>
+          </div>
+          <button type="button" className="tag-close cpd-modal-x" onClick={() => { reset(); onClose(); }} aria-label="Close">×</button>
         </div>
+
+        <div className="cpd-modal-body">
+          <div className="cpd-status-pill-row">
+            <span className="cpd-status-pill">Current status: {caseRow.status}</span>
+          </div>
 
         {splits.length > 0 && (
           <div className="cpd-log-qty-bar">
@@ -168,13 +176,14 @@ export function ChangeStatusModal({ open, caseRow, onClose, onChanged }: Props) 
           requireStatus={false}
           submitLabel={activeQtyLabel
             ? (initialStatus === 'Transfer' ? `Record transfer (${activeQtyLabel})` : `Record movement (${activeQtyLabel})`)
-            : (initialStatus === 'Transfer' ? 'Record transfer' : 'Record movement & change status')}
+            : (initialStatus === 'Transfer' ? 'Record transfer' : 'Record movement')}
           initialStatus={initialStatus}
           onSubmit={handleSubmit}
           onCancel={() => { reset(); onClose(); }}
         />
 
         {msg && <div className={`form-msg show ${msg.kind}`} style={{ marginTop: 8 }}>{msg.text}</div>}
+        </div>
       </div>
     </div>
   );

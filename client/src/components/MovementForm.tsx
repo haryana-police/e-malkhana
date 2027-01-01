@@ -4,6 +4,84 @@ import { CameraCaptureModal } from './CameraCaptureModal';
 import { SearchableSelect } from './SearchableSelect';
 import type { CaseRow, CaseStatus, MovementLogRow, MovementType } from '../types';
 
+// Custom theme-matched dropdown with Deep Olive hover that ALWAYS shows
+// every option on click (even after a value is already selected).
+function OliveSelect({
+  value,
+  options,
+  placeholder,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  options: string[];
+  placeholder: string;
+  disabled?: boolean;
+  onChange: (val: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const list = value && !options.includes(value) ? [value, ...options] : options;
+
+  return (
+    <div className={`olive-sel${open ? ' open' : ''}`} ref={wrapRef}>
+      <button
+        type="button"
+        className={`olive-sel-trigger${value ? '' : ' is-ph'}`}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => !disabled && setOpen(o => !o)}
+      >
+        <span className="olive-sel-val">{value || placeholder}</span>
+        <svg className="olive-sel-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
+      </button>
+      {open && (
+        <div className="olive-sel-menu" role="listbox">
+          <button
+            type="button"
+            role="option"
+            aria-selected={value === ''}
+            className={`olive-sel-opt${value === '' ? ' is-selected' : ''}`}
+            onClick={() => { onChange(''); setOpen(false); }}
+          >
+            {placeholder}
+          </button>
+          {list.map((opt, i) => (
+            <button
+              key={`${opt}-${i}`}
+              type="button"
+              role="option"
+              aria-selected={value === opt}
+              className={`olive-sel-opt${value === opt ? ' is-selected' : ''}`}
+              onClick={() => { onChange(opt); setOpen(false); }}
+            >
+              {opt}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ============================================================================
 // MovementForm — ONE shared movement form used by every surface in the app:
 //   • ScanModal (after a successful QR / tag scan)
@@ -207,7 +285,7 @@ export function MovementForm(props: Props) {
     : typeStatuses;
 
   return (
-    <form onSubmit={handleSubmit}>
+    <form onSubmit={handleSubmit} className="mv-form-v2">
       <div className="form-grid">
         {isDisposed && (
           <div className="full" style={{ gridColumn: '1 / -1', width: '100%' }}>
@@ -219,55 +297,28 @@ export function MovementForm(props: Props) {
             </div>
           </div>
         )}
-        {/* FROM — auto previous location (read-only) with current status badge */}
-        <label className="full">
-          From (previous location)
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              background: '#f3f1ea',
-              border: '1px solid #ddd4be',
-              borderRadius: 8,
-              padding: '8px 12px',
-              fontSize: 13,
-              fontWeight: 700,
-              color: '#0a2540',
-            }}
-          >
-            <span>{fromLocation || '—'}</span>
-            {curStatus && (
-              <span
-                style={{
-                  fontSize: 10.5,
-                  fontWeight: 800,
-                  background: '#e0f2fe',
-                  color: '#0369a1',
-                  border: '1px solid #bae6fd',
-                  borderRadius: 999,
-                  padding: '2px 9px',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                Current: {curStatus}
-              </span>
-            )}
-          </div>
-        </label>
-
-        {/* MOVE TO STATUS — Movement Types vocabulary (current status excluded) */}
+        {/* MOVE TO STATUS — themed OliveSelect showing ALL selectable options on click */}
         <label className="full">
           Move to status
-          <SearchableSelect
+          <OliveSelect
             value={toStatus}
+            options={selectableStatuses}
+            placeholder="Select status"
+            disabled={busy || isDisposed}
             onChange={applyStatusDefaults}
-            options={selectableStatuses.map(s => ({ value: s, label: s }))}
-            placeholder="— pick a status / movement type —"
-            required={requireStatus}
-            disabled={busy}
           />
+        </label>
+
+        {/* FROM — auto previous location (read-only) */}
+        <label>
+          From
+          <div className="mv-from-wrap">
+            <input value={fromLocation || '—'} readOnly disabled />
+            <svg className="mv-from-lock" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="4" y="11" width="16" height="10" rx="2" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+            </svg>
+          </div>
         </label>
 
         {/* TO LOCATION — selectable HRMS police station dropdown (word-prefix searchable) when Transfer */}
@@ -317,18 +368,13 @@ export function MovementForm(props: Props) {
         ) : (
           <label>
             To location
-            <input
-              list="mv-loc-suggestions"
+            <OliveSelect
               value={toLocation}
-              onChange={e => setToLocation(e.target.value)}
-              placeholder="Destination (from Manage Movements)"
-              required
-              disabled={busy}
-              style={isSameLocation ? { borderColor: '#b91c1c', background: '#fef2f2' } : undefined}
+              options={locSuggestions}
+              placeholder="Select destination"
+              disabled={busy || isDisposed}
+              onChange={setToLocation}
             />
-            <datalist id="mv-loc-suggestions">
-              {locSuggestions.map((l, i) => <option key={i} value={l} />)}
-            </datalist>
           </label>
         )}
 
@@ -346,7 +392,7 @@ export function MovementForm(props: Props) {
         )}
 
         {/* MOVED BY */}
-        <label>
+        <label className="full">
           Moved by
           <input value={movedBy} onChange={e => setMovedBy(e.target.value)}
             placeholder="Officer name" disabled={busy} />
@@ -359,16 +405,29 @@ export function MovementForm(props: Props) {
             placeholder="e.g. For forensic analysis" disabled={busy} />
         </label>
 
-        {/* ATTACH DOCUMENT — camera + device picker */}
+        {/* ATTACH DOCUMENT — equal 50/50 Deep Olive buttons with crisp white SVG icons */}
         <label className="full">
           Attach document
-          <div className="attach-row" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="btn ghost small"
+          <div className="mv-attach-grid">
+            <button type="button" className="mv-attach-btn"
               onClick={() => setCameraOpen(true)}
-              disabled={uploading || busy}>📷 Camera</button>
-            <button type="button" className="btn ghost small"
+              disabled={uploading || busy || isDisposed}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                <circle cx="12" cy="13" r="3" />
+              </svg>
+              <span>Camera</span>
+            </button>
+            <button type="button" className="mv-attach-btn"
               onClick={() => fileInputRef.current?.click()}
-              disabled={uploading || busy}>📎 From device</button>
+              disabled={uploading || busy || isDisposed}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <span>From device</span>
+            </button>
             <input ref={fileInputRef} type="file"
               accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip"
               style={{ display: 'none' }}
@@ -378,14 +437,14 @@ export function MovementForm(props: Props) {
           {uploadErr && <div className="form-msg show error" style={{ marginTop: 8 }}>{uploadErr}</div>}
           {attached && (
             <span className="attach-chip">
-              📎 <a href={attached.url} target="_blank" rel="noreferrer">{attached.name}</a>
-              <span className="x" title="Remove" onClick={() => { setAttached(null); setDocRef(''); }}>✕</span>
+              <a href={attached.url} target="_blank" rel="noreferrer">{attached.name}</a>
+              <span className="x" title="Remove" onClick={() => { setAttached(null); setDocRef(''); }}>×</span>
             </span>
           )}
           {!attached && (
             <input value={docRef} onChange={e => setDocRef(e.target.value)}
               placeholder="or type a document ref (e.g. FSL-FWD-2026-114)"
-              style={{ marginTop: 8 }} disabled={busy} />
+              style={{ marginTop: 10 }} disabled={busy} />
           )}
         </label>
       </div>
@@ -400,9 +459,12 @@ export function MovementForm(props: Props) {
       </div>
       <CameraCaptureModal
         open={cameraOpen}
-        title="Capture Movement Document"
+        title="Capture Document / Photo"
+        onCapture={(_dataUrl, file) => {
+          setCameraOpen(false);
+          void onPickFile(file);
+        }}
         onClose={() => setCameraOpen(false)}
-        onCapture={(_dataUrl, file) => { onPickFile(file); }}
       />
     </form>
   );

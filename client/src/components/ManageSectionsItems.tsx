@@ -288,7 +288,7 @@ export function ManageSectionsItems({ racks, onRacksChange, embedded = false }: 
       {!embedded && (
         <div className="msi-head">
           <div>
-            <Link to="/locations" className="msi-back">← Back to Malkhana Sections</Link>
+            <Link to="/locations" className="msi-back">← Back</Link>
             <h1 className="msi-title">Manage Sections <span style={{ fontSize: 16, fontWeight: 600, color: '#7c5c0c' }}>({sections.length})</span></h1>
             <div className="msi-sub">Add, rename, reorder, or toggle visibility of storage racks, almirahs &amp; yards for this station.</div>
           </div>

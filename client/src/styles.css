@@ -5724,21 +5724,21 @@ input, select, textarea{
 }
 /* In page mode there is no overlay close button; use a "← Back" bar. */
 .ss-page-back{
-  display: inline-flex; align-items: center; gap: 6px;
-  background: #ffffff;
-  border: 1px solid #d8d0bc;
-  border-radius: 8px;
-  padding: 7px 14px;
-  color: #1e311d;
+  display: inline-flex; align-items: center; gap: 7px;
+  background: #f3ead3;
+  border: 1px solid #d8be83;
+  border-radius: 999px;
+  padding: 7px 16px;
+  color: #162415;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-weight: 600; font-size: 13px; line-height: 1.2;
   cursor: pointer; min-height: 34px; align-self: flex-start;
   text-decoration: none;
-  box-shadow: 0 1px 2px rgba(30, 49, 29, 0.05);
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+  box-shadow: 0 1px 3px rgba(30, 49, 29, 0.06);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 .ss-page-back:hover{
-  background: #f3ead3;
+  background: #d8be83;
   border-color: #bfa05e;
   color: #162415;
   transform: translateX(-2px);
@@ -10245,28 +10245,35 @@ label.other-station-box{
   flex-direction: column;
   gap: 12px;
 }
-.msi-back{
+.msi-back,
+.emk-back-btn{
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border-radius: 8px;
-  background: #ffffff;
-  border: 1px solid #d8d0bc;
+  gap: 7px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: #f3ead3;
+  border: 1px solid #d8be83;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-size: 13px;
   font-weight: 600;
   line-height: 1.2;
-  color: #1e311d;
-  text-decoration: none;
-  margin-bottom: 10px;
-  box-shadow: 0 1px 2px rgba(30, 49, 29, 0.05);
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+  color: #162415;
+  text-decoration: none !important;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(30, 49, 29, 0.06);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
-.msi-back:hover{
-  background: #f3ead3;
+.msi-back{
+  margin-bottom: 10px;
+}
+.msi-back:hover,
+.emk-back-btn:hover{
+  background: #d8be83;
   border-color: #bfa05e;
   color: #162415;
+  text-decoration: none !important;
   transform: translateX(-2px);
 }
 .msi-title{
@@ -12027,22 +12034,23 @@ label.other-station-box{
   width: 100%;
   max-height: calc(100vh - 40px);
   overflow-y: auto;
+  overflow-x: hidden;
   margin: auto;
-  border: 2px solid #14243D;
-  border-radius: 12px;
-  background: #FAF7EE;
-  box-shadow: 0 22px 48px rgba(14, 40, 65, 0.30);
+  border: 1px solid #dcdfd9;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 22px 50px rgba(16, 42, 29, 0.24);
 }
 .overlay.overlay-center > .form-card.cpd-card-sm{ max-width: 480px; }
-.overlay.overlay-center > .form-card.cpd-card-md{ max-width: 620px; }
+.overlay.overlay-center > .form-card.cpd-card-md{ max-width: 580px; }
 .overlay.overlay-center > .form-card.cpd-card-lg{ max-width: 820px; }
 .overlay.overlay-center > .form-card.cpd-center-card > h3{
   margin: -24px -24px 16px;
-  padding: 14px 48px 14px 20px;
-  background: #14243D;
-  color: #fff;
+  padding: 15px 52px 15px 22px;
+  background: #0d3321;
+  color: #ffffff;
   font-size: 16px;
-  border-bottom: 3px solid #c89a2a;
+  border-bottom: 2px solid #d8be83;
 }
 .overlay.overlay-center > .form-card.cpd-center-card > .tag-close{
   top: 11px;
@@ -13678,4 +13686,382 @@ body,
 .rc-empty.rc-empty-clickable:focus-visible{
   outline: 2px solid #8C7A3C;
   outline-offset: 2px;
+}
+
+/* ============ GLOBAL MINIMAL BORDERLESS CLOSE (×) BUTTON (Option 2) ============ */
+/* Removes circular/bordered boxes from every cross/close button site-wide
+   and aligns them cleanly inside dark headers with zero overlap. */
+.tag-close,
+.sidebar-close-btn,
+.rc-head-close,
+.modal-close,
+.cpd-lb-close,
+.form-card > .tag-close,
+.form-card.rc .tag-close,
+.form-card.rc-page .tag-close,
+.form-card.rc .tag-close.rc-head-close,
+.overlay.overlay-center > .form-card.cpd-center-card > .tag-close,
+.overlay.overlay-fs.open .tag-close{
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px !important;
+  min-height: 28px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  font-size: 20px !important;
+  font-weight: 400 !important;
+  line-height: 1 !important;
+  color: #1e311d !important;
+  cursor: pointer !important;
+  transition: background-color 0.14s ease, color 0.14s ease !important;
+}
+.tag-close:hover,
+.modal-close:hover,
+.form-card > .tag-close:hover,
+.form-card.rc .tag-close:hover,
+.form-card.rc-page .tag-close:hover,
+.overlay.overlay-fs.open .tag-close:hover{
+  background: #f3ead3 !important;
+  color: #162415 !important;
+  transform: none !important;
+}
+
+/* Close buttons sitting on dark olive/navy headers, sidebar, lightbox, or toast */
+.overlay.overlay-center > .form-card.cpd-center-card > .tag-close,
+.form-card.rc .tag-close.rc-head-close,
+.sidebar-close-btn,
+.delete-toast .tag-close,
+.cpd-lb-close{
+  color: #f3f1ea !important;
+}
+.overlay.overlay-center > .form-card.cpd-center-card > .tag-close:hover,
+.form-card.rc .tag-close.rc-head-close:hover,
+.sidebar-close-btn:hover,
+.delete-toast .tag-close:hover,
+.cpd-lb-close:hover{
+  background: rgba(216, 190, 131, 0.18) !important;
+  color: #d8be83 !important;
+  transform: none !important;
+}
+
+/* Keep close button cleanly centered inside Edit Case Property dark header (no line overlap) */
+.overlay.overlay-center > .form-card.cpd-center-card > .tag-close{
+  top: 10px !important;
+  right: 14px !important;
+}
+
+/* Remove unnecessary horizontal scrollbars inside modals/cards */
+.form-card,
+.timeline-card,
+.tag-card,
+.overlay > .form-card,
+.overlay > .timeline-card,
+.overlay > .tag-card{
+  overflow-x: hidden !important;
+}
+.form-card > *,
+.form-card .mv-form,
+.form-card .mv-row,
+.form-card .form-grid{
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* ============ CLEAN MODAL OVERLAY V2 (EXACT USER MOCKUP) ============ */
+.overlay.overlay-center > .form-card.cpd-center-card.cpd-modal-v2{
+  padding: 0 !important;
+  background: #ffffff !important;
+  border: 1px solid #dcdfd9 !important;
+  border-radius: 14px !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+}
+.cpd-modal-head{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px;
+  background: #0d3321;
+  color: #ffffff;
+  border-radius: 13px 13px 0 0;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.cpd-modal-head-text{
+  min-width: 0;
+}
+.cpd-modal-head .cpd-modal-title,
+.overlay.overlay-center > .form-card.cpd-center-card.cpd-modal-v2 .cpd-modal-title{
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  font-size: 19px !important;
+  font-weight: 700 !important;
+  color: #ffffff !important;
+  line-height: 1.25 !important;
+}
+.cpd-modal-id{
+  margin-top: 2px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.88);
+}
+.cpd-modal-head .tag-close.cpd-modal-x{
+  position: static !important;
+  color: #ffffff !important;
+  background: transparent !important;
+  border: 0 !important;
+  width: 30px !important;
+  height: 30px !important;
+  font-size: 22px !important;
+  flex-shrink: 0;
+}
+.cpd-modal-head .tag-close.cpd-modal-x:hover{
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #ffffff !important;
+}
+.cpd-modal-body{
+  padding: 18px 22px 20px;
+  background: #ffffff;
+}
+.cpd-status-pill-row{
+  margin-bottom: 14px;
+}
+.cpd-status-pill{
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #0f4c81;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* Movement form inputs & 50/50 Deep Olive attach buttons */
+.mv-form-v2 .form-grid{
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.mv-form-v2 .form-grid > label{
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  color: #4b554e;
+  text-transform: none;
+  letter-spacing: 0;
+  gap: 6px;
+}
+.mv-form-v2 .form-grid > label.full{
+  grid-column: 1 / -1;
+}
+.mv-form-v2 input,
+.mv-form-v2 select{
+  width: 100%;
+  padding: 10px 13px;
+  border-radius: 10px;
+  border: 1px solid #cfd5ce;
+  background: #ffffff;
+  color: #162415;
+  font-size: 13.5px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  box-sizing: border-box;
+}
+.mv-form-v2 input:focus,
+.mv-form-v2 select:focus{
+  outline: none;
+  border-color: #0d3321;
+  box-shadow: 0 0 0 3px rgba(13, 51, 33, 0.12);
+}
+.mv-from-wrap{
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.mv-from-wrap input{
+  background: #f2f4f2 !important;
+  color: #4b554e !important;
+  padding-right: 36px;
+  cursor: default;
+}
+.mv-from-lock{
+  position: absolute;
+  right: 12px;
+  color: #6b7280;
+  pointer-events: none;
+}
+.mv-attach-grid{
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.mv-attach-btn{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: 1px solid #0d3321;
+  background: #0d3321;
+  color: #ffffff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, transform 0.1s ease;
+}
+.mv-attach-btn:hover:not(:disabled){
+  background: #174c33;
+  border-color: #174c33;
+}
+.mv-attach-btn:disabled{
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.mv-form-v2 .form-actions{
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e5e9e4;
+}
+.mv-form-v2 .form-actions .btn.ghost{
+  background: #ffffff !important;
+  color: #162415 !important;
+  border: 1px solid #cfd5ce !important;
+  border-radius: 10px !important;
+  padding: 10px 18px !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+}
+.mv-form-v2 .form-actions .btn.ghost:hover:not(:disabled){
+  background: #f2f4f2 !important;
+  border-color: #9ca3af !important;
+}
+.mv-form-v2 .form-actions .btn:not(.ghost){
+  background: #0d3321 !important;
+  color: #ffffff !important;
+  border: 1px solid #0d3321 !important;
+  border-radius: 10px !important;
+  padding: 10px 20px !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+}
+.mv-form-v2 .form-actions .btn:not(.ghost):hover:not(:disabled){
+  background: #174c33 !important;
+  border-color: #174c33 !important;
+}
+@media (max-width: 560px){
+  .mv-form-v2 .form-grid,
+  .mv-attach-grid{
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Custom Deep Olive dropdown (replaces OS native blue <select> hover) */
+.olive-sel{
+  position: relative;
+  width: 100%;
+}
+.olive-sel-trigger{
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  border: 1px solid #cfd5ce;
+  background: #ffffff;
+  color: #162415;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.olive-sel-trigger.is-ph{
+  color: #6b7280;
+  font-weight: 400;
+}
+.olive-sel-trigger:hover:not(:disabled){
+  border-color: #0d3321;
+}
+.olive-sel.open .olive-sel-trigger,
+.olive-sel-trigger:focus-visible{
+  outline: none;
+  border-color: #0d3321;
+  box-shadow: 0 0 0 3px rgba(13, 51, 33, 0.12);
+}
+.olive-sel-val{
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.olive-sel-chev{
+  color: #4b554e;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+.olive-sel.open .olive-sel-chev{
+  transform: rotate(180deg);
+}
+.olive-sel-menu{
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 60;
+  background: #ffffff;
+  border: 1px solid #0d3321;
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: 0 12px 28px rgba(13, 51, 33, 0.18);
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.olive-sel-opt{
+  width: 100%;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #162415;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.olive-sel-opt.is-selected{
+  background: #e8f1eb;
+  color: #0d3321;
+  font-weight: 600;
+}
+.olive-sel-opt:hover{
+  background: #0d3321;
+  color: #ffffff;
 }

@@ -1044,7 +1044,7 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
     return (
       <div className="empty-state">
         <p>❌ {err}</p>
-        <Link to="/caseproperty" className="btn">← Back to register</Link>
+        <Link to="/caseproperty" className="emk-back-btn">← Back</Link>
       </div>
     );
   }
@@ -1502,6 +1502,14 @@ export function CasePropertyDetail({ refresh = 0 }: { refresh?: number }) {
         );
       })()}
 
+      {/* Footer (printed-style) + back link, all inside the scaling sheet */}
+      <div className="case-a4-footer">
+        <span>e-Malkhana · Case Detail · {recordType} {c.id}</span>
+        <span className="case-a4-footer-right">
+          <Link to="/caseproperty" className="emk-back-btn">← Back</Link>
+          <span className="case-a4-footer-ts">{escapeHtml(new Date().toLocaleString('en-IN'))}</span>
+        </span>
+      </div>
     </div>
 
       {/* ============================================================
