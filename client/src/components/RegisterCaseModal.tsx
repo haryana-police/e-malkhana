@@ -328,6 +328,9 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
    const isoGd = toIsoDate(g.ddDate || g.firDate);
    if (isoGd) { setActualSeizureDate(isoGd); setActualSeizureLocked(true); }
    setActualSeizureTime(g.gdTime || '');
+   // Seizing Officer always comes from the DD Seizure entry (entryForOfficer / actualAuthor).
+   const ddOfficer = String(g.reportingPerson || g.io || '').trim();
+   if (ddOfficer) setSeizingOfficer(ddOfficer);
    const parsedGdSections = parseCmsLegalSections(g);
    if (parsedGdSections.length) setLegalSections(parsedGdSections);
    if (g.linkedFirNo) {
@@ -343,15 +346,22 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
      }
      setFirTime(g.firTime || '');
      if (!receivedBy.trim()) setReceivedBy(defaultIo(user));
-     if (g.io && !seizingOfficer.trim()) setSeizingOfficer(g.io);
      setMsg({
        kind: 'ok',
-       text: `GD ${g.firNo} selected — linked ${g.linkedFirNo} auto-filled with Date, Time${parsedGdSections.length ? ` & ${parsedGdSections.length} locked section(s)` : ''}.`,
+       text: `GD ${g.firNo} selected — linked ${g.linkedFirNo} auto-filled with Date, Time${ddOfficer ? `, Seizing Officer (${ddOfficer})` : ''}${parsedGdSections.length ? ` & ${parsedGdSections.length} locked section(s)` : ''}.`,
      });
-   } else if (!firNo.trim()) {
-     setFirDate('');
-     setFirTime('');
-     setFirDateLocked(false);
+   } else {
+     if (!firNo.trim()) {
+       setFirDate('');
+       setFirTime('');
+       setFirDateLocked(false);
+     }
+     if (ddOfficer) {
+       setMsg({
+         kind: 'ok',
+         text: `Seizure DD ${g.firNo} selected — Date, Time & Seizing Officer (${ddOfficer}) auto-filled.`,
+       });
+     }
    }
    setGdOpen(false);
  }
@@ -379,18 +389,16 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
      }
      setFirTime(fir.firTime || '');
      setDdTime(fir.gdTime || '');
-     // Keep Seizure DD details blank — they should only auto-fill when the user
-     // selects a DD No. in the Seizure section (applySeizureGdSelection).
+     // Keep Seizure DD details & Seizing Officer blank — they should only
+     // auto-fill when the user selects a DD No. in the Seizure section (applySeizureGdSelection).
      setActualSeizureDdNo('');
      setActualSeizureDate('');
      setActualSeizureTime('');
      setActualSeizureLocked(false);
+     setSeizingOfficer('');
      const parsed = parseCmsLegalSections(fir);
      if (parsed.length) setLegalSections(parsed);
      if (!receivedBy.trim()) setReceivedBy(defaultIo(user));
-     if ((fir.recordType || recordType) === 'FIR' && fir.io) {
-       setSeizingOfficer(fir.io);
-     }
      setMsg({
        kind: 'ok',
        text: `${fir.firNo} selected from CMS (${fir.policeStation || '—'})${parsed.length ? ` — ${parsed.length} legal section(s) locked` : ''}. Review below, then click Next.`,
