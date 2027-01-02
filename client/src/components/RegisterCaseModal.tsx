@@ -119,6 +119,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
   const [ddTime, setDdTime] = useState('');
   const [ddDateLocked, setDdDateLocked] = useState(false);
   const [natureOfDd, setNatureOfDd] = useState('');
+  const [natureOfDdCustom, setNatureOfDdCustom] = useState('');
   const [nameOfDeceased, setNameOfDeceased] = useState('');
   const [reportingPerson, setReportingPerson] = useState('');
   // Actual seizure details — the DD under which the property was ACTUALLY seized
@@ -201,7 +202,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
   function reset() {
     setStep(1); setRecordType('FIR'); setFirNo(''); setDdNo(''); setFirExists(null); setFirLoaded(false);
     setCmsPick(null);
-    setFirDate(''); setFirTime(''); setFirDateLocked(false); setDdDate(''); setDdTime(''); setDdDateLocked(false); setNatureOfDd(''); setNameOfDeceased(''); setReportingPerson('');
+    setFirDate(''); setFirTime(''); setFirDateLocked(false); setDdDate(''); setDdTime(''); setDdDateLocked(false); setNatureOfDd(''); setNatureOfDdCustom(''); setNameOfDeceased(''); setReportingPerson('');
     setActualSeizureDdNo(''); setActualSeizureDate(''); setActualSeizureTime(''); setActualSeizureLocked(false);
     setFirHits([]); setFirOpen(false); setFirActive(-1); setPreviewRecord(null);
     setGdHits([]); setGdOpen(false);
@@ -246,7 +247,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
    let cancelled = false;
    setGdLoading(true);
    const timer = setTimeout(() => {
-     api.searchFirMaster(q, 12, user?.station || '', 'DD')
+     api.searchFirMaster(q, 12, user?.station || '', 'DD', { seizureOnly: true })
        .then(rows => { if (!cancelled) setGdHits(rows); })
        .catch(() => { if (!cancelled) setGdHits([]); })
        .finally(() => { if (!cancelled) setGdLoading(false); });
@@ -366,6 +367,15 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
    setGdOpen(false);
  }
 
+ function resolveNatureOfDd(fir: FirMaster): { option: string; custom: string } {
+   const code = String(fir.typeCode || '').trim().toUpperCase();
+   if (code === 'LOST_PROPERTY') return { option: 'Lost Property', custom: '' };
+   if (code === 'UIDB_IDENTIFIED_DEAD_BODY' || code === 'ACCIDENTAL_DEATH') {
+     return { option: 'Unnatural Death', custom: '' };
+   }
+   return { option: 'Other', custom: String(fir.natureOfDd || '').trim() };
+ }
+
  async function selectFir(fir: FirMaster) {
    const isCms = fir.source === 'CMS';
    setFirNo(fir.firNo);
@@ -376,19 +386,27 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
    if (isCms) {
      setFirExists(true);
      setFirLoaded(true);
-     setRecordType(fir.recordType || recordType);
-     const isoFir = toIsoDate(fir.firDate || fir.ddDate);
-     if (isoFir) {
-       setFirDate(isoFir);
-       setDdDate(isoFir);
-       setFirDateLocked(true);
-       setDdDateLocked(true);
+     const nextType = fir.recordType || recordType;
+     setRecordType(nextType);
+     if (nextType === 'DD') {
+       // DD / GD registration -> always use that GD/DD's own date & time
+       const isoDd = toIsoDate(fir.ddDate || fir.firDate);
+       if (isoDd) { setDdDate(isoDd); setDdDateLocked(true); }
+       else { setDdDate(''); setDdDateLocked(false); }
+       setDdTime(fir.gdTime || '');
+       setFirDate(''); setFirTime(''); setFirDateLocked(false);
+       const mappedNature = resolveNatureOfDd(fir);
+       setNatureOfDd(mappedNature.option);
+       setNatureOfDdCustom(mappedNature.custom);
      } else {
-       setFirDateLocked(false);
-       setDdDateLocked(false);
+       // FIR registration -> always use the FIR's own date & time
+       const isoFir = toIsoDate(fir.firDate || fir.ddDate);
+       if (isoFir) { setFirDate(isoFir); setFirDateLocked(true); }
+       else { setFirDate(''); setFirDateLocked(false); }
+       setFirTime(fir.firTime || '');
+       setDdDate(''); setDdTime(''); setDdDateLocked(false);
+       setNatureOfDd(''); setNatureOfDdCustom('');
      }
-     setFirTime(fir.firTime || '');
-     setDdTime(fir.gdTime || '');
      // Keep Seizure DD details & Seizing Officer blank — they should only
      // auto-fill when the user selects a DD No. in the Seizure section (applySeizureGdSelection).
      setActualSeizureDdNo('');
@@ -413,7 +431,15 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
      setFirExists(true); setFirLoaded(true);
      setRecordType(m.recordType || fir.recordType || recordType);
      setFirDate(m.firDate || '');
-     setDdDate(m.ddDate || ''); setNatureOfDd(m.natureOfDd || '');
+     setDdDate(m.ddDate || '');
+     const rawNature = String(m.natureOfDd || '').trim();
+     if (!rawNature || rawNature === 'Unnatural Death' || rawNature === 'Lost Property' || rawNature === 'Other') {
+       setNatureOfDd(rawNature);
+       setNatureOfDdCustom('');
+     } else {
+       setNatureOfDd('Other');
+       setNatureOfDdCustom(rawNature);
+     }
      setNameOfDeceased(m.nameOfDeceased || ''); setReportingPerson(m.reportingPerson || '');
      // Do not carry over previous Seizure DD details when picking Register FIR/DD.
      setActualSeizureDdNo(''); setActualSeizureDate(''); setActualSeizureTime(''); setActualSeizureLocked(false);
@@ -678,7 +704,9 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
         usSections: cmsPick?.usSections || null,   // U/S from the CMS FIR, else entered as before
         io: (cmsPick && cmsPick.io) || defaultIo(user),
         ddDate: recordType === 'DD' ? (ddDate || null) : null,
-        natureOfDd: recordType === 'DD' ? natureOfDd : null,
+        natureOfDd: recordType === 'DD'
+          ? (natureOfDd === 'Other' ? (natureOfDdCustom.trim() || 'Other') : natureOfDd)
+          : null,
         nameOfDeceased: recordType === 'DD' && natureOfDd === 'Unnatural Death' ? nameOfDeceased : null,
         reportingPerson: recordType === 'DD' && (natureOfDd === 'Lost Property' || natureOfDd === 'Other') ? reportingPerson : null,
         actualSeizureDdNo: actualSeizureDdNo.trim() || null,
@@ -831,6 +859,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                             setCmsPick(null); setFirNo(''); setFirExists(null); setFirLoaded(false);
                             setFirDate(''); setFirTime(''); setDdDate(''); setDdTime('');
                             setFirDateLocked(false); setDdDateLocked(false);
+                            setNatureOfDd(''); setNatureOfDdCustom('');
                             setActualSeizureDdNo(''); setActualSeizureDate(''); setActualSeizureTime(''); setActualSeizureLocked(false);
                             if (legalSections.some(s => s.locked)) setLegalSections([]);
                             setFirOpen(false); setFirHits([]);
@@ -849,6 +878,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                             setCmsPick(null); setFirNo(''); setFirExists(null); setFirLoaded(false);
                             setFirDate(''); setFirTime(''); setDdDate(''); setDdTime('');
                             setFirDateLocked(false); setDdDateLocked(false);
+                            setNatureOfDd(''); setNatureOfDdCustom('');
                             setActualSeizureDdNo(''); setActualSeizureDate(''); setActualSeizureTime(''); setActualSeizureLocked(false);
                             if (legalSections.some(s => s.locked)) setLegalSections([]);
                             setFirOpen(false); setFirHits([]);
@@ -885,6 +915,7 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                               setCmsPick(null); setFirNo(''); setFirExists(null); setFirLoaded(false);
                               setFirDate(''); setFirTime(''); setDdDate(''); setDdTime('');
                               setFirDateLocked(false); setDdDateLocked(false);
+                              setNatureOfDd(''); setNatureOfDdCustom('');
                               setActualSeizureDdNo(''); setActualSeizureDate(''); setActualSeizureTime(''); setActualSeizureLocked(false);
                               if (legalSections.some(s => s.locked)) setLegalSections([]);
                               setFirOpen(false);
@@ -910,7 +941,10 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                             >
                               <span className="cms-dd-no">{h.firNo}</span>
                               <span className="cms-dd-ps" title={h.policeStation || ''}>{h.policeStation || (h.recordType === 'DD' ? 'DD' : 'FIR')}</span>
-                              {(h.firDate || h.ddDate) && <span className="cms-dd-date">{h.firDate || h.ddDate}</span>}
+                              {(() => {
+                                const rowDate = h.recordType === 'DD' ? (h.ddDate || h.firDate) : (h.firDate || h.ddDate);
+                                return rowDate ? <span className="cms-dd-date">{rowDate}</span> : null;
+                              })()}
                               {h.source === 'CMS' && <span className="cms-dd-badge">CMS</span>}
                               <button
                                 type="button"
@@ -969,13 +1003,30 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
                         />
                       </label>
                       <label>Nature of DD
-                        <select value={natureOfDd} onChange={e => setNatureOfDd(e.target.value)}>
+                        <select
+                          value={natureOfDd}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setNatureOfDd(val);
+                            if (val !== 'Other') setNatureOfDdCustom('');
+                          }}
+                        >
                           <option value="">— select —</option>
                           <option value="Unnatural Death">Unnatural Death</option>
                           <option value="Lost Property">Lost Property</option>
                           <option value="Other">Other</option>
                         </select>
                       </label>
+                      {natureOfDd === 'Other' && (
+                        <label>DD nature
+                          <input
+                            type="text"
+                            value={natureOfDdCustom}
+                            onChange={e => setNatureOfDdCustom(e.target.value)}
+                            placeholder="Enter DD nature (e.g. Property Seizure)"
+                          />
+                        </label>
+                      )}
                       {natureOfDd === 'Unnatural Death' && (
                         <label className="full">Name of Deceased
                           <input value={nameOfDeceased} onChange={e => setNameOfDeceased(e.target.value)} placeholder="Name of deceased" />
@@ -1462,7 +1513,9 @@ export function RegisterCaseModal({ open, racks, user, onClose, onCreated, asPag
               <b>Record No.</b><span>{previewRecord.firNo}</span>
               <b>Type</b><span>{previewRecord.recordType === 'DD' ? 'DD / GD (Daily Diary)' : 'FIR'}</span>
               <b>Police Station</b><span>{previewRecord.policeStation || '—'}</span>
-              <b>Date / Time</b><span>{previewRecord.firDate || previewRecord.ddDate || '—'}{(previewRecord.firTime || previewRecord.gdTime) ? ` at ${previewRecord.firTime || previewRecord.gdTime}` : ''}</span>
+              <b>Date / Time</b><span>{previewRecord.recordType === 'DD'
+                ? `${previewRecord.ddDate || previewRecord.firDate || '—'}${previewRecord.gdTime ? ` at ${previewRecord.gdTime}` : ''}`
+                : `${previewRecord.firDate || previewRecord.ddDate || '—'}${previewRecord.firTime ? ` at ${previewRecord.firTime}` : ''}`}</span>
               {previewRecord.usSections && (<><b>U/S Sections</b><span>{previewRecord.usSections}</span></>)}
               {previewRecord.gdNumber && (<><b>GD No. / Date / Time</b><span>{previewRecord.gdNumber}{previewRecord.gdDate ? ` (${previewRecord.gdDate}${previewRecord.gdTime ? ` ${previewRecord.gdTime}` : ''})` : ''}</span></>)}
               {previewRecord.linkedFirNo && (<><b>Linked FIR</b><span>{previewRecord.linkedFirNo}</span></>)}

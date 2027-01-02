@@ -47,9 +47,10 @@ import {
   authenticate as hrmsAuthenticate, cachedUser as hrmsCachedUser,
   status as hrmsStatus, unitOfficers as hrmsUnitOfficers, listStations as hrmsListStations,
   quickLogins as hrmsQuickLogins, scopeLabel as hrmsScopeLabel,
+  lookupOfficerForOtp as hrmsLookupOfficerForOtp,
 } from './hrmsLink.js';
-import { lookupOfficerForOtp as hrmsLookupOfficerForOtp } from './hrmsLink.js';
 import { isOtpLoginEnabled, startOtpChallenge, verifyOtpChallenge, OTP_TTL_MINUTES } from './otp.js';
+import { verifyCustomPassword, setCustomPassword } from './authCredentials.js';
 import crypto from 'node:crypto';
 
 // Defence-in-depth: surface unhandled rejections instead of silently killing
@@ -507,8 +508,12 @@ function attachSplitStatuses(c, db) {
     c.splitStatuses = [];
     return c;
   }
-  const caseSplits = (db.splits || []).filter(s => s.caseId === c.id);
+  const caseSplits = (db.splits || [])
+    .filter(s => s.caseId === c.id)
+    .slice()
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || Number(a.id) - Number(b.id));
   const splitMap = new Map(caseSplits.map(s => [Number(s.id), s]));
+  const splitCodeMap = new Map(caseSplits.map((s, idx) => [Number(s.id), `${c.itemId || c.id}-S${idx + 1}`]));
   const active = [];
   const seenSplits = new Set();
 
@@ -520,6 +525,9 @@ function attachSplitStatuses(c, db) {
     const latest = sm[0];
     const qtyMatch = String(sp.description || '').match(/Qty:\s*([^·]+)/i);
     active.push({
+      isSplit: true,
+      splitId: Number(sp.id),
+      splitCode: splitCodeMap.get(Number(sp.id)) || `${c.itemId || c.id}-S?`,
       title: sp.title || 'Split',
       qty: qtyMatch ? qtyMatch[1].trim() : '',
       status: latest.status || c.status || '',
@@ -910,7 +918,12 @@ app.post('/api/login', async (req, res) => {
   // deployment: E_MALKHANA_LOCAL_LOGIN=off leaves HRMS as the ONLY way in, so
   // no passwordless demo row can ever stand in for an officer.
   const localLoginEnabled = String(process.env.E_MALKHANA_LOCAL_LOGIN || 'on').toLowerCase() !== 'off';
-  const users = localLoginEnabled ? (db.users || []) : [];
+  // Only dedicated TEST-* accounts may sign in via the local `users` table
+  // (DEV-ADMIN is handled separately above). Real HRMS officers MUST always
+  // verify live against HRMS even if stale rows exist in VM/Prod `users`.
+  const users = localLoginEnabled
+    ? (db.users || []).filter(x => /^TEST-/i.test(String(x.id || '').trim()))
+    : [];
   const u = users.find(x =>
     x.id.toUpperCase() === idKey
     || (x.name || '').toLowerCase() === nameKey
@@ -919,9 +932,35 @@ app.post('/api/login', async (req, res) => {
   );
   if (!u) {
     // ---- HRMS (SETU) officer sign-in — MM and SHO only --------------------
-    // This is the same shape CMS uses for its SHO/IO logins: the officer is
-    // read live from the HRMS master, so a removed/re-posted person loses
-    // access without anyone de-provisioning an account here.
+    // Check if the officer has set a custom password via Forgot/Change Password
+    // first. Always re-read live role & station from HRMS so a transferred or
+    // re-roled officer reflects immediately.
+    const liveWho = await hrmsLookupOfficerForOtp(raw).catch(() => null);
+    if (liveWho?.ok) {
+      const customCheck = await verifyCustomPassword(liveWho.user.id, String(password == null ? '' : password));
+      if (customCheck.hasCustom) {
+        if (!customCheck.ok) {
+          return res.status(401).json({
+            error: 'Wrong password.',
+            hint: 'Use Forgot Password if you do not remember your password.',
+            code: 'bad_pin',
+            authSource: 'HRMS',
+          });
+        }
+        const signedUser = liveWho.user;
+        res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+        res.json({
+          user: signedUser,
+          station: signedUser.station || db.meta.station,
+          asOf: formatAsOf(new Date()),
+          authSource: 'HRMS',
+        });
+        await auditMm({ mm: { id: signedUser.id, name: signedUser.name } }, 'login',
+          signedUser.id, `${signedUser.designation} signed in from HRMS (UPC ${signedUser.upc})`);
+        return;
+      }
+    }
+
     const attempt = await hrmsAuthenticate(raw, password);
     if (attempt.ok) {
       const signedUser = attempt.user;
@@ -1012,6 +1051,133 @@ app.post('/api/login/otp/verify', async (req, res) => {
       user.id, `${user.designation} signed in via OTP (UPC ${user.upc})`);
   } catch (e) {
     res.status(e.status || 500).json({ error: e.message || 'OTP verification failed.' });
+  }
+});
+
+// ---- Forgot Password (SHO & MM only, OTP via HRMS-registered mobile) ------
+app.post('/api/auth/forgot/start', async (req, res) => {
+  try {
+    const identifier = String(req.body?.identifier || '').trim();
+    if (!identifier) {
+      return res.status(400).json({ error: 'Enter your UPC or HRMS-registered mobile number.' });
+    }
+    const who = await hrmsLookupOfficerForOtp(identifier);
+    if (!who.ok) {
+      const status = ['not_allowed', 'unit_not_allowed'].includes(who.code) ? 403
+        : who.code === 'unavailable' ? 503
+          : 404;
+      return res.status(status).json({ error: who.error, hint: who.hint, code: who.code });
+    }
+    const challenge = await startOtpChallenge({
+      user: { ...who.user, __purpose: 'reset' },
+      mobile: who.mobile,
+      ip: req.ip || '',
+    });
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.json({
+      ok: true,
+      ...challenge,
+      displayName: who.user.name,
+      designation: who.user.designation,
+      role: who.user.malkhanaRole || who.user.hrmsRole,
+      station: who.user.station,
+      upc: who.user.upc,
+      ttlMinutes: OTP_TTL_MINUTES,
+    });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message || 'Could not start password reset.' });
+  }
+});
+
+app.post('/api/auth/forgot/verify', async (req, res) => {
+  try {
+    const challengeId = String(req.body?.challengeId || '').trim();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.newPassword || '').trim();
+    if (newPassword.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+    }
+    const { user } = await verifyOtpChallenge({ challengeId, code });
+    const upc = String(user?.upc || user?.id || '').trim();
+    if (newPassword.toLowerCase() === upc.toLowerCase()) {
+      return res.status(400).json({ error: 'Your new password cannot be your own UPC. Choose a different password.' });
+    }
+    // Re-verify live HRMS role & district scope before committing reset.
+    const live = await hrmsLookupOfficerForOtp(upc);
+    if (!live.ok) {
+      const status = ['not_allowed', 'unit_not_allowed'].includes(live.code) ? 403 : 403;
+      return res.status(status).json({ error: live.error, hint: live.hint, code: live.code });
+    }
+    await setCustomPassword(live.user.id, newPassword);
+    await auditMm({ mm: { id: live.user.id, name: live.user.name } }, 'password_reset',
+      live.user.id, `${live.user.designation} reset password via HRMS OTP (UPC ${live.user.upc})`);
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.json({
+      ok: true,
+      user: live.user,
+      message: `Password updated for ${live.user.name} (${live.user.designation}).`,
+    });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message || 'Could not reset password.' });
+  }
+});
+
+// ---- Change Password (logged-in officer, no OTP needed) -------------------
+app.post('/api/auth/change-password', async (req, res) => {
+  try {
+    const loginId = String(req.headers['x-mm-id'] || '').trim().toUpperCase();
+    if (!loginId) {
+      return res.status(401).json({ error: 'Sign in required.' });
+    }
+    const devAdminUpc = String(process.env.DEV_ADMIN_UPC || 'DEV-ADMIN').trim().toUpperCase();
+    if (loginId === devAdminUpc) {
+      return res.status(400).json({ error: 'Developer Admin PIN is managed via environment configuration.' });
+    }
+    const currentPassword = String(req.body?.currentPassword || '');
+    const newPassword = String(req.body?.newPassword || '').trim();
+    if (!currentPassword) {
+      return res.status(400).json({ error: 'Enter your current password / PIN.' });
+    }
+    if (newPassword.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+    }
+    if (newPassword.toLowerCase() === loginId.toLowerCase()) {
+      return res.status(400).json({ error: 'Your new password cannot be your own UPC / Login ID.' });
+    }
+
+    // Verify current credential: custom scrypt hash if set, else HRMS default PIN.
+    const customCheck = await verifyCustomPassword(loginId, currentPassword);
+    let currentOk = false;
+    let officerName = String(req.headers['x-mm-name'] || loginId).trim();
+    if (customCheck.hasCustom) {
+      currentOk = customCheck.ok;
+    } else {
+      const attempt = await hrmsAuthenticate(loginId, currentPassword);
+      if (attempt.ok) {
+        currentOk = true;
+        officerName = attempt.user.name;
+      } else if (attempt.code === 'not_found') {
+        const db = getDb();
+        const localUser = (db.users || []).find(x => x.id.toUpperCase() === loginId);
+        if (localUser && (!localUser.password || localUser.password === currentPassword)) {
+          currentOk = true;
+          officerName = localUser.name;
+        }
+      } else if (['not_allowed', 'unit_not_allowed'].includes(attempt.code)) {
+        return res.status(403).json({ error: attempt.error, hint: attempt.hint });
+      }
+    }
+    if (!currentOk) {
+      return res.status(401).json({ error: 'Current password / PIN is incorrect.' });
+    }
+
+    await setCustomPassword(loginId, newPassword);
+    await auditMm({ mm: { id: loginId, name: officerName } }, 'password_changed',
+      loginId, `${officerName} changed password`);
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.json({ ok: true, message: 'Password updated successfully.' });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message || 'Could not change password.' });
   }
 });
 
@@ -2218,11 +2384,26 @@ app.get('/api/movements/by-cases', async (req, res, next) => {
 // normal case-detail flow continues to use POST /movements; these endpoints
 // are for controlled corrections, manual back-entry, and removal of an
 // incorrect log.
-app.get('/api/movement-logs', async (_req, res, next) => {
+app.get('/api/movement-logs', async (req, res, next) => {
   try {
-    const rows = [...(getDb().movements || [])]
+    const rawLimit = parseInt(String(req.query.limit ?? '200'), 10);
+    const limit = Math.min(Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 200, 500);
+    const q = String(req.query.q || '').trim().toLowerCase();
+    let rows = [...(getDb().movements || [])]
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp) || b.id - a.id);
-    res.json(rows);
+    if (q) {
+      rows = rows.filter(r =>
+        String(r.id).includes(q)
+        || (r.caseId || '').toLowerCase().includes(q)
+        || (r.fromLocation || '').toLowerCase().includes(q)
+        || (r.toLocation || '').toLowerCase().includes(q)
+        || (r.movedBy || '').toLowerCase().includes(q)
+        || (r.purpose || '').toLowerCase().includes(q)
+        || (r.docRef || '').toLowerCase().includes(q)
+        || (r.status || '').toLowerCase().includes(q)
+      );
+    }
+    res.json(rows.slice(0, limit));
   } catch (e) { next(e); }
 });
 
@@ -3280,6 +3461,8 @@ app.get('/api/fir-master/search', async (req, res, next) => {
     const includeCms = String(req.query.cms ?? '1') !== '0';
     const station = String(req.query.station || req.headers['x-mm-station'] || '').trim() || undefined;
     const typeFilter = String(req.query.type || '').trim().toUpperCase(); // 'FIR' | 'DD' | '' (both)
+    const gdSeizureFlag = String(req.query.seizureOnly || req.query.gdType || '').trim().toLowerCase();
+    const seizureOnly = gdSeizureFlag === '1' || gdSeizureFlag === 'true' || gdSeizureFlag === 'property_seizure';
     const rawLocal = await searchFirMaster(q, limit);
     const local = typeFilter === 'FIR' || typeFilter === 'DD'
       ? rawLocal.filter(h => (h.recordType || 'FIR') === typeFilter)
@@ -3288,7 +3471,7 @@ app.get('/api/fir-master/search', async (req, res, next) => {
     if (includeCms) {
       const [firs, gds] = await Promise.all([
         typeFilter === 'DD' ? Promise.resolve([]) : cmsSearchFirs(q, limit, { station }).catch(() => []),
-        typeFilter === 'FIR' ? Promise.resolve([]) : cmsSearchGds(q, limit, { station }).catch(() => []),
+        typeFilter === 'FIR' ? Promise.resolve([]) : cmsSearchGds(q, limit, { station, seizureOnly }).catch(() => []),
       ]);
       // Interleave only when no explicit type filter is requested.
       for (let i = 0; i < Math.max(firs.length, gds.length); i += 1) {
@@ -3383,13 +3566,15 @@ app.get('/api/cms/firs/:firNo(*)', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// GET /api/cms/gds?q=&limit=&station=   -> recent / matching GD (Daily Diary) rows
+// GET /api/cms/gds?q=&limit=&station=&seizureOnly=   -> recent / matching locked GD rows
 app.get('/api/cms/gds', async (req, res, next) => {
   try {
     const q = String(req.query.q || '').trim();
     const limit = Math.min(parseInt(req.query.limit, 10) || 20, 100);
     const station = String(req.query.station || req.headers['x-mm-station'] || '').trim() || undefined;
-    res.json(await cmsSearchGds(q, limit, { station }));
+    const flag = String(req.query.seizureOnly || req.query.type || '').trim().toLowerCase();
+    const seizureOnly = flag === '1' || flag === 'true' || flag === 'property_seizure';
+    res.json(await cmsSearchGds(q, limit, { station, seizureOnly }));
   } catch (e) { next(e); }
 });
 
@@ -3406,8 +3591,12 @@ app.get('/api/cms/gds/:gdNumber(*)', async (req, res, next) => {
 // Who may sign in to this station's malkhana: its MM and its SHO, read live
 // from the HRMS officer master (same source CMS uses for its SHO/IO logins).
 
-app.get('/api/hrms/status', async (_req, res, next) => {
-  try { res.json(await hrmsStatus()); } catch (e) { next(e); }
+app.get('/api/hrms/status', async (req, res, next) => {
+  try {
+    const fresh = req.query.fresh === '1';
+    res.set('Cache-Control', 'no-store');
+    res.json(await hrmsStatus(fresh));
+  } catch (e) { next(e); }
 });
 
 // GET /api/hrms/quick-logins -> live active MM + SHO officers in district scope
@@ -3423,14 +3612,17 @@ app.get('/api/hrms/quick-logins', async (_req, res, next) => {
 app.get('/api/hrms/officers', async (req, res, next) => {
   try {
     const unit = String(req.query.unit || '').trim();
+    res.set('Cache-Control', 'no-store');
     res.json(await hrmsUnitOfficers(unit));
   } catch (e) { next(e); }
 });
 
 // GET /api/hrms/stations -> Panipat police stations for Transfer / Other Malkhana dropdowns
-app.get('/api/hrms/stations', async (_req, res, next) => {
+app.get('/api/hrms/stations', async (req, res, next) => {
   try {
-    res.json(await hrmsListStations());
+    const fresh = req.query.fresh === '1';
+    res.set('Cache-Control', 'no-store');
+    res.json(await hrmsListStations(fresh));
   } catch (e) { next(e); }
 });
 
@@ -3956,9 +4148,11 @@ app.delete('/api/sections/:letter', async (req, res, next) => {
 
 app.get('/api/audit', (req, res) => {
   // Returns the most-recent audit log entries (newest first).
-  // Query params: limit (default 100, max 500), userId, action, target.
+  // Query params: limit (default 100, max 500), q (full-DB search), userId, action, target.
   const db = getDb();
-  const limit = Math.min(parseInt(String(req.query.limit ?? '100'), 10) || 100, 500);
+  const rawLimit = parseInt(String(req.query.limit ?? '100'), 10);
+  const limit = Math.min(Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 100, 500);
+  const q = String(req.query.q || '').trim().toLowerCase();
   const userId = (req.query.userId || '').trim().toUpperCase();
   const action = (req.query.action || '').trim();
   const target = (req.query.target || '').trim();
@@ -3988,7 +4182,7 @@ app.get('/api/audit', (req, res) => {
     return raw.replace(/^(PS|Police Station)\s+/i, '').trim();
   };
 
-  const enriched = entries.slice(0, limit).map(e => {
+  const enrichEntry = (e) => {
     const uid = String(e.userId || '').toUpperCase();
     const u = userMap.get(uid) || hrmsCachedUser(uid) || null;
     return {
@@ -3997,7 +4191,31 @@ app.get('/api/audit', (req, res) => {
       userRole: cleanRole(u, uid),
       userStation: cleanStation(u, uid),
     };
-  });
+  };
+
+  // Search across ALL entries before applying `limit` so older entries (#250+) stay findable.
+  let enriched;
+  if (q) {
+    enriched = [];
+    for (const e of entries) {
+      const row = enrichEntry(e);
+      if (
+        (row.userId || '').toLowerCase().includes(q)
+        || (row.userName || '').toLowerCase().includes(q)
+        || (row.userRank || '').toLowerCase().includes(q)
+        || (row.userRole || '').toLowerCase().includes(q)
+        || (row.userStation || '').toLowerCase().includes(q)
+        || (row.action || '').toLowerCase().includes(q)
+        || (row.target || '').toLowerCase().includes(q)
+        || (row.details || '').toLowerCase().includes(q)
+      ) {
+        enriched.push(row);
+        if (enriched.length >= limit) break;
+      }
+    }
+  } else {
+    enriched = entries.slice(0, limit).map(enrichEntry);
+  }
   res.json(enriched);
 });
 

@@ -228,6 +228,7 @@ export interface FirMaster {
   // DD-specific
   ddDate?: string;          // YYYY-MM-DD
   natureOfDd?: string;      // UD / Lost Property / Other Misc
+  typeCode?: string;        // CMS GDRecord typeCode (e.g. PROPERTY_SEIZURE, LOST_PROPERTY)
   nameOfDeceased?: string;  // UD case
   reportingPerson?: string; // lost property / misc reporter
   // Actual seizure details (the DD under which the property was ACTUALLY seized)
@@ -329,6 +330,9 @@ export interface User {
   rawRank?: string;
   designation: string;
   station: string;
+  upc?: string;
+  hrmsRole?: string;
+  malkhanaRole?: string;
 }
 
 export interface UploadResult {

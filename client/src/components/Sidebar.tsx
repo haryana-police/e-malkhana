@@ -125,17 +125,75 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
   });
   const [hoverOpen, setHoverOpen] = useState(false);
   const hoverT = useRef<number | null>(null);
+  const sidebarRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     try { localStorage.setItem('emk.sidebar.rail', collapsed ? '1' : '0'); } catch { /* ignore */ }
   }, [collapsed]);
   useEffect(() => () => { if (hoverT.current) window.clearTimeout(hoverT.current); }, []);
 
+  // Safety guard: whenever the desktop hover-overlay is open, guarantee it
+  // collapses if the mouse moves onto the main screen (even after DOM swap)
+  // or when the user presses Escape.
+  useEffect(() => {
+    if (!hoverOpen || pinned || mobileOpen) return;
+    if (!window.matchMedia('(min-width: 769px)').matches) return;
+    const closeNow = () => {
+      if (hoverT.current) { window.clearTimeout(hoverT.current); hoverT.current = null; }
+      setHoverOpen(false);
+      setCollapsed(true);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeNow(); };
+    const onMove = (e: MouseEvent) => {
+      const el = sidebarRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (e.clientX > r.right + 4 || e.clientY < r.top - 4 || e.clientY > r.bottom + 4) {
+        if (!hoverT.current) {
+          hoverT.current = window.setTimeout(closeNow, 120);
+        }
+      } else if (hoverT.current) {
+        window.clearTimeout(hoverT.current);
+        hoverT.current = null;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousemove', onMove, { passive: true });
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousemove', onMove);
+    };
+  }, [hoverOpen, pinned, mobileOpen]);
+
   const isDesktop = () => window.matchMedia('(min-width: 769px)').matches;
+
+  /** Collapse to the icon rail (and unpin if requested) on desktop. */
+  function collapseToRail(unpin = false) {
+    if (hoverT.current) { window.clearTimeout(hoverT.current); hoverT.current = null; }
+    if (unpin) {
+      setPinned(false);
+      try { localStorage.setItem('emk.sidebar.pinned', '0'); } catch { /* ignore */ }
+    }
+    setHoverOpen(false);
+    setCollapsed(true);
+  }
 
   /** Collapse to the icon rail after any navigation click (desktop, unpinned). */
   function collapseAfterNav() {
-    if (!pinned && isDesktop()) { setCollapsed(true); setHoverOpen(false); }
+    if (!pinned && isDesktop()) collapseToRail(false);
+  }
+
+  function handleCloseClick(e: React.MouseEvent) {
+    e.stopPropagation();
+    if (mobileOpen && onCloseMobile) {
+      onCloseMobile();
+      return;
+    }
+    if (isDesktop()) {
+      collapseToRail(true);
+    } else if (onCloseMobile) {
+      onCloseMobile();
+    }
   }
 
   function togglePin() {
@@ -183,7 +241,7 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
     const initials = user?.initials || (user?.name ? user.name.slice(0, 2).toUpperCase() : 'HP');
     const roleText = user?.designation ? `${user.rank ? `${user.rank} · ` : ''}${user.designation}` : '';
     return (
-      <div className={rootClass} onMouseEnter={onRailEnter} onMouseLeave={onRailLeave}>
+      <div ref={sidebarRef} className={rootClass} onMouseEnter={onRailEnter} onMouseLeave={onRailLeave}>
         <button
           type="button"
           className="rail-brand"
@@ -265,7 +323,7 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
   return (
     <>
       {isHoverOverlay && <div className="sidebar-rail-spacer" aria-hidden="true" />}
-      <div className={rootClass} onMouseEnter={onRailEnter} onMouseLeave={onRailLeave}>
+      <div ref={sidebarRef} className={rootClass} onMouseEnter={onRailEnter} onMouseLeave={onRailLeave}>
       <div className="sidebar-top-group">
         <div
           className="sidebar-brand sidebar-brand--clean"
@@ -280,13 +338,13 @@ export function Sidebar({ active, onNav, racks, onRacksChange, onOpenSettings, o
             <div className="sidebar-brand-title">e-Malkhana</div>
             <div className="sidebar-brand-sub">Haryana Police</div>
           </div>
-          {onCloseMobile && (
+          {(onCloseMobile || isDesktop()) && (
             <button
               type="button"
               className="sidebar-close-btn"
-              onClick={e => { e.stopPropagation(); onCloseMobile(); }}
-              aria-label="Close navigation"
-              title="Close"
+              onClick={handleCloseClick}
+              aria-label={mobileOpen ? 'Close navigation' : 'Collapse sidebar'}
+              title={mobileOpen ? 'Close' : 'Collapse to icon rail'}
               style={{ marginLeft: 'auto' }}
             >×</button>
           )}

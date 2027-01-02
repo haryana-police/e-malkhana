@@ -187,12 +187,19 @@ function expectedPin(upc) {
 // Set E_MALKHANA_UNIT_ROOTS to a comma-separated list of unit ids to widen it.
 const SCOPE_ROOTS = String(process.env.E_MALKHANA_UNIT_ROOTS || 'panipat-district')
   .split(',').map(s => s.trim()).filter(Boolean);
-const SCOPE_TTL_MS = 5 * 60 * 1000;
+const SCOPE_TTL_MS = 15 * 1000;
 let _scope = { at: 0, ids: null };
 
-/** Unit ids of the in-scope district (root + every child/grandchild), cached. */
-export async function allowedUnits() {
-  if (_scope.ids && Date.now() - _scope.at < SCOPE_TTL_MS) return _scope.ids;
+/** Clear short-lived HRMS caches so role/station reads hit PostgreSQL live. */
+export function invalidateHrmsCaches() {
+  _scope = { at: 0, ids: null };
+  _stationsCache = { at: 0, list: null };
+  _statusCache = null;
+}
+
+/** Unit ids of the in-scope district (root + every child/grandchild), short-TTL live cached. */
+export async function allowedUnits(forceFresh = false) {
+  if (!forceFresh && _scope.ids && Date.now() - _scope.at < SCOPE_TTL_MS) return _scope.ids;
   const { rows } = await q(
     `WITH RECURSIVE tree AS (
         SELECT id FROM units WHERE id = ANY($1::text[])
@@ -546,11 +553,11 @@ export async function quickLogins() {
 
 /**
  * List police stations in the configured district scope for transfer / Other Malkhana
- * dropdowns. Read-only, cached for 5 minutes.
+ * dropdowns. Read-only, short-TTL (15s) so HRMS station changes reflect promptly.
  */
 let _stationsCache = { at: 0, list: null };
-export async function listStations() {
-  if (_stationsCache.list && Date.now() - _stationsCache.at < SCOPE_TTL_MS) {
+export async function listStations(forceFresh = false) {
+  if (!forceFresh && _stationsCache.list && Date.now() - _stationsCache.at < SCOPE_TTL_MS) {
     return _stationsCache.list;
   }
   try {
@@ -574,8 +581,8 @@ export async function listStations() {
 }
 
 /** Link health + how many MM / SHO identities HRMS would hand out. */
-export async function status() {
-  if (_statusCache && Date.now() - _statusCache.at < 60000) return _statusCache.value;
+export async function status(forceFresh = false) {
+  if (!forceFresh && _statusCache && Date.now() - _statusCache.at < SCOPE_TTL_MS) return _statusCache.value;
   const configured = Boolean(hrmsUrl());
   const value = {
     configured, ok: false, database: DEFAULT_HRMS_DB,

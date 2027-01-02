@@ -182,11 +182,12 @@ export const api = {
   // Live substring search across FIR/DD numbers for the Register form
   // typeahead (single-select lookup-as-you-type). Returns candidates with
   // record type, police station and item count.
-  searchFirMaster: (q: string, limit: number = 8, station?: string, type?: 'FIR' | 'DD') => {
+  searchFirMaster: (q: string, limit: number = 8, station?: string, type?: 'FIR' | 'DD', opts?: { seizureOnly?: boolean }) => {
     const p = new URLSearchParams();
     if (q.trim()) p.set('q', q.trim());
     if (station && station.trim()) p.set('station', station.trim());
     if (type) p.set('type', type);
+    if (opts?.seizureOnly) p.set('seizureOnly', '1');
     p.set('limit', String(limit));
     return get<FirMaster[]>(`/fir-master/search?${p.toString()}`);
   },
@@ -267,7 +268,13 @@ export const api = {
   // The list is sorted newest-first; the same caseId, fromLocation,
   // toLocation, movedBy, purpose, docRef, and timestamp fields apply
   // that the case-detail timeline already shows.
-  movementLogs: () => get<MovementLogRow[]>('/movement-logs'),
+  movementLogs: (params?: { limit?: number; q?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.limit != null) q.set('limit', String(params.limit));
+    if (params?.q && params.q.trim()) q.set('q', params.q.trim());
+    const qs = q.toString();
+    return get<MovementLogRow[]>(`/movement-logs${qs ? '?' + qs : ''}`);
+  },
   createMovementLog: (row: { caseId: string; fromLocation?: string; toLocation: string; movedBy: string; timestamp?: string; purpose?: string; docRef?: string; status?: string | null; splitId?: number | null }) =>
     send<MovementLogRow>('POST', '/movement-logs', row),
   updateMovementLog: (id: number, patch: { caseId?: string; fromLocation?: string; toLocation?: string; movedBy?: string; timestamp?: string; purpose?: string; docRef?: string; status?: string | null; splitId?: number | null }) =>
@@ -283,9 +290,10 @@ export const api = {
     send<Split>('PATCH', `/splits/${id}`, patch),
   deleteSplit:  (id: number) =>
     send<{ id: number; deleted: boolean }>('DELETE', `/splits/${id}`, {}),
-  audit:       (params?: { limit?: number; userId?: string; action?: string; target?: string }) => {
+  audit:       (params?: { limit?: number; q?: string; userId?: string; action?: string; target?: string }) => {
     const q = new URLSearchParams();
     if (params?.limit  != null) q.set('limit',  String(params.limit));
+    if (params?.q && params.q.trim()) q.set('q', params.q.trim());
     if (params?.userId)         q.set('userId', params.userId);
     if (params?.action)         q.set('action', params.action);
     if (params?.target)         q.set('target', params.target);
@@ -308,6 +316,24 @@ export const api = {
   }>('POST', '/login/otp/start', { identifier }),
   verifyOtpLogin: (challengeId: string, code: string) =>
     send<{ user: User; station: string; asOf: string; authSource?: string }>('POST', '/login/otp/verify', { challengeId, code }),
+  // ---- Password Reset (SHO & MM via HRMS OTP) & Change Password -----------
+  startForgotPassword: (identifier: string) => send<{
+    ok: boolean;
+    challengeId: string;
+    maskedMobile: string;
+    ttlMinutes: number;
+    dryRun?: boolean;
+    devOtp?: string;
+    displayName?: string;
+    designation?: string;
+    role?: string;
+    station?: string;
+    upc?: string;
+  }>('POST', '/auth/forgot/start', { identifier }),
+  verifyForgotPassword: (challengeId: string, code: string, newPassword: string) =>
+    send<{ ok: boolean; user: User; message: string }>('POST', '/auth/forgot/verify', { challengeId, code, newPassword }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    send<{ ok: boolean; message: string }>('POST', '/auth/change-password', { currentPassword, newPassword }),
   // How this deployment lets officers in (HRMS-only MM/SHO vs demo logins too).
   loginConfig:   () => get<{ localLoginEnabled: boolean; authSource: string; roles: string[]; pinHint: string; identityField: string; scopeLabel?: string; unitScope?: string }>('/login-config'),
 

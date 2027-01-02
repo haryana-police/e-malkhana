@@ -134,14 +134,15 @@ function isoDate(v) {
   return m ? m[1] : null;
 }
 
-/** "Bharatiya Nyaya Sanhita, 2023 (BNS)" -> "BNS"; "IPC 1860" -> "IPC". */
+/** "THE BHARATIYA NYAYA SANHITA (BNS), 2023" -> "BNS";
+ *  "Bharatiya Nyaya Sanhita, 2023 (BNS)" -> "BNS"; "IPC 1860" -> "IPC". */
 function shortAct(act) {
   const a = String(act || '').trim();
   if (!a) return '';
-  const m = a.match(/\(([A-Za-z0-9 .-]{2,12})\)\s*$/);          // trailing (BNS)
+  const m = a.match(/\(([A-Za-z][A-Za-z0-9 ./-]{1,11})\)\s*(?:,\s*\d{4})?\s*$/);
   if (m) return m[1].replace(/\s+/g, ' ').toUpperCase();
-  const first = a.split(',')[0].trim();                        // "IPC 1860" -> "IPC 1860"
-  const word = first.split(/\s+/)[0].toUpperCase();            // -> "IPC"
+  const first = a.replace(/^THE\s+/i, '').split(',')[0].trim();
+  const word = first.split(/\s+/)[0].toUpperCase();
   return word || a;
 }
 
@@ -230,6 +231,8 @@ function mapGd(row) {
   if (!row) return null;
   const officer = parseJson(row.entry_for_officer) || {};
   const author = parseJson(row.actual_author) || {};
+  const related = parseJson(row.related_records_json) || {};
+  const linkedFirNo = String(related.firNumber || '').trim();
   return {
     firNo: String(row.gd_no || '').trim(),
     recordType: 'DD',
@@ -237,14 +240,34 @@ function mapGd(row) {
     ddDate: isoDate(row.gd_date),
     gdTime: row.gd_time ? String(row.gd_time).slice(0, 5) : '',
     natureOfDd: String(row.type_display || ''),
+    typeCode: String(row.type_code || ''),
     subject: String(row.subject || ''),
     narrative: String(row.narrative || '').trim(),
     reportingPerson: String(officer.name || ''),
     io: String(author.name || ''),
+    linkedFirNo: linkedFirNo || undefined,
     source: 'CMS',
     cmsId: row.id || null,
     cmsStatus: String(row.status || ''),
     district: String(row.district || ''),
+  };
+}
+
+/** Attach linked FirRecord metadata (date, time, sections, IO) to a seizure GD. */
+async function enrichGdWithLinkedFir(gd) {
+  if (!gd || !gd.linkedFirNo) return gd;
+  const fir = await getFir(gd.linkedFirNo).catch(() => null);
+  if (!fir) return gd;
+  return {
+    ...gd,
+    linkedFirDate: fir.firDate || '',
+    firDate: fir.firDate || gd.firDate,
+    firTime: fir.firTime || '',
+    usSections: fir.usSections || undefined,
+    sections: Array.isArray(fir.sections) ? fir.sections : undefined,
+    // Keep the seizure DD's own officer first — do not overwrite with FIR IO.
+    io: gd.io || fir.io,
+    firContents: fir.firContents || undefined,
   };
 }
 
@@ -270,27 +293,26 @@ const GD_SEARCH_SQL = `
   SELECT id, "gdNumber" AS gd_no, "policeStation" AS police_station, district,
          to_char("gdDate", 'YYYY-MM-DD') AS gd_date,
          to_char("entryDateTime", 'HH24:MI') AS gd_time,
+         "typeCode" AS type_code,
          "typeDisplay" AS type_display,
-         subject, narrative, status, "entryForOfficerJson" AS entry_for_officer,
-         "actualAuthorJson" AS actual_author
+         subject, narrative, status,
+         "entryForOfficerJson" AS entry_for_officer,
+         "actualAuthorJson" AS actual_author,
+         "relatedRecordsJson" AS related_records_json
     FROM "GDRecord"
-   WHERE (
+   WHERE "isLocked" = true
+     AND "isDraft" = false
+     AND "status" = 'LOCKED'
+     AND ($4::boolean = false OR "typeCode" = 'PROPERTY_SEIZURE')
+     AND (
           $1 = ''
           OR "gdNumber" ILIKE $1
           OR subject ILIKE $1
           OR "policeStation" ILIKE $1
+          OR COALESCE("relatedRecordsJson", '') ILIKE $1
          )
      AND ($3::text IS NULL OR regexp_replace(regexp_replace(lower(COALESCE("policeStation", '')), '[^a-z0-9]', '', 'g'), 'policestation', '', 'g') LIKE $3)
    ORDER BY "gdDate" DESC, "gdNumber" DESC
-   LIMIT $2`;
-
-const FIR_EMBEDDED_GD_SQL = `
-  SELECT id, payload
-    FROM "FirRecord"
-   WHERE COALESCE(payload->>'gdNumber', payload->>'gdEntryNumber', '') <> ''
-     AND ($1 = '' OR COALESCE(payload->>'gdNumber', payload->>'gdEntryNumber', '') ILIKE $1 OR payload->>'firNumber' ILIKE $1)
-     AND ($3::text IS NULL OR regexp_replace(regexp_replace(lower(COALESCE(payload->>'policeStation', '')), '[^a-z0-9]', '', 'g'), 'policestation', '', 'g') LIKE $3)
-   ORDER BY NULLIF(payload->>'firDate','') DESC NULLS LAST, payload->>'firNumber' DESC
    LIMIT $2`;
 
 function cacheGet(key) {
@@ -332,47 +354,18 @@ export async function searchFirs(text, limit = 10, opts = {}) {
   }
 }
 
-/** Search the CMS GD (General Diary) register. Falls back to embedded FirRecord GD refs when empty. */
+/** Search finalized, locked GDs in the CMS register.
+ *  Pass `{ seizureOnly: true }` for DD No. (Seizure) to restrict to PROPERTY_SEIZURE. */
 export async function searchGds(text, limit = 10, opts = {}) {
   const { like, station } = qParams(text, opts.station);
-  const key = `gd|${like}|${station || ''}|${limit}`;
+  const seizureOnly = Boolean(opts.seizureOnly);
+  const key = `gd|${seizureOnly ? 'seizure' : 'all'}|${like}|${station || ''}|${limit}`;
   const hit = cacheGet(key);
   if (hit) return hit;
   try {
-    const { rows } = await q(GD_SEARCH_SQL, [like, limit, station]);
-    const out = rows.map(r => {
-      const mapped = mapGd(r);
-      if (mapped && r.gd_time) mapped.gdTime = String(r.gd_time).slice(0, 5);
-      return mapped;
-    }).filter(r => r && r.firNo);
-    // Fallback: include embedded GD references from FirRecord when standalone GDRecord is empty.
-    if (out.length < limit) {
-      const seen = new Set(out.map(x => `${compactStation(x.policeStation)}:${String(x.firNo).toUpperCase()}`));
-      const emb = await q(FIR_EMBEDDED_GD_SQL, [like, limit * 2, station]);
-      for (const r of emb.rows) {
-        const mappedFir = mapFir(r.payload, r.id);
-        if (!mappedFir) continue;
-        const gdNo = String(mappedFir.gdNumber || '').trim();
-        if (!gdNo) continue;
-        const k = `${compactStation(mappedFir.policeStation)}:${gdNo.toUpperCase()}`;
-        if (seen.has(k)) continue;
-        seen.add(k);
-        out.push({
-          ...mappedFir,
-          firNo: gdNo,
-          recordType: 'DD',
-          ddDate: mappedFir.gdDate || mappedFir.firDate,
-          gdTime: mappedFir.gdTime || '',
-          natureOfDd: 'FIR GD Reference',
-          subject: `Linked to ${mappedFir.firNo}${mappedFir.usSections ? ` · U/S ${mappedFir.usSections}` : ''}`,
-          linkedFirNo: mappedFir.firNo,
-          linkedFirDate: mappedFir.firDate || '',
-          narrative: mappedFir.firContents || '',
-          reportingPerson: mappedFir.complainantName || '',
-        });
-        if (out.length >= limit) break;
-      }
-    }
+    const { rows } = await q(GD_SEARCH_SQL, [like, limit, station, seizureOnly]);
+    const mapped = rows.map(r => mapGd(r)).filter(r => r && r.firNo);
+    const out = await Promise.all(mapped.map(enrichGdWithLinkedFir));
     cacheSet(key, out);
     return out;
   } catch (e) {
@@ -405,19 +398,31 @@ export async function getFir(firNo) {
   }
 }
 
-/** Exact GD lookup by its GD number. */
-export async function getGd(gdNumber) {
+/** Exact lookup for a finalized, locked GD by its GD number. */
+export async function getGd(gdNumber, opts = {}) {
   const text = String(gdNumber || '').trim();
   if (!text) return null;
+  const seizureOnly = Boolean(opts.seizureOnly);
   try {
     const { rows } = await q(
       `SELECT id, "gdNumber" AS gd_no, "policeStation" AS police_station, district,
-              to_char("gdDate", 'YYYY-MM-DD') AS gd_date, "typeDisplay" AS type_display, subject, status,
-              "entryForOfficerJson" AS entry_for_officer, "actualAuthorJson" AS actual_author
-         FROM "GDRecord" WHERE "gdNumber" ILIKE $1 LIMIT 1`,
-      [text],
+              to_char("gdDate", 'YYYY-MM-DD') AS gd_date,
+              to_char("entryDateTime", 'HH24:MI') AS gd_time,
+              "typeCode" AS type_code,
+              "typeDisplay" AS type_display, subject, narrative, status,
+              "entryForOfficerJson" AS entry_for_officer,
+              "actualAuthorJson" AS actual_author,
+              "relatedRecordsJson" AS related_records_json
+         FROM "GDRecord"
+        WHERE "gdNumber" ILIKE $1
+          AND "isLocked" = true
+          AND "isDraft" = false
+          AND "status" = 'LOCKED'
+          AND ($2::boolean = false OR "typeCode" = 'PROPERTY_SEIZURE')
+        LIMIT 1`,
+      [text, seizureOnly],
     );
-    return rows.length ? mapGd(rows[0]) : null;
+    return rows.length ? await enrichGdWithLinkedFir(mapGd(rows[0])) : null;
   } catch (e) {
     if (e.cmsUnavailable) return null;
     throw e;

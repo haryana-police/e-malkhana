@@ -383,20 +383,28 @@ export default function App() {
 
   // Click on a dashboard stat-tile — navigates and pre-filters the case list
   // (or jumps to the alerts page for inspection-due).
-  function onStatClick(target: 'all' | 'pending' | 'expert' | 'fsl' | 'transfer' | 'inspection') {
-    if (target === 'inspection') {
+  function onStatClick(target: 'all' | 'fsl' | 'court' | 'expert' | 'other' | 'alerts' | 'pending' | 'transfer' | 'inspection') {
+    if (target === 'inspection' || target === 'alerts') {
       setActiveSection(null);
       setActiveStatus(null);
       setExcludeDisposed(false);
       navigate('/alerts');
       return;
     }
+    if (target === 'other') {
+      setActiveSection(null);
+      setActiveStatus(null);
+      setExcludeDisposed(false);
+      navigate('/locations');
+      return;
+    }
     navigate('/caseproperty');
     setActiveSection(null);
     if      (target === 'all')     { setActiveStatus(null);   setExcludeDisposed(false); }
-    else if (target === 'pending') { setActiveStatus(null);   setExcludeDisposed(true);  }  // all non-disposed
-    else if (target === 'expert')  { setActiveStatus('Expert Opinion Pending'); setExcludeDisposed(false); }
+    else if (target === 'pending') { setActiveStatus(null);   setExcludeDisposed(true);  }
     else if (target === 'fsl')     { setActiveStatus('With FSL'); setExcludeDisposed(false); }
+    else if (target === 'court')   { setActiveStatus('In Court'); setExcludeDisposed(false); }
+    else if (target === 'expert')  { setActiveStatus('Expert Opinion Pending'); setExcludeDisposed(false); }
     else if (target === 'transfer'){ setActiveStatus('Transfer'); setExcludeDisposed(false); }
   }
 

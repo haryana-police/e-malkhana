@@ -81,7 +81,8 @@ export async function startOtpChallenge({ user, mobile, ip = '' }) {
     [challengeId, loginId, norm, codeHash, JSON.stringify(user), OTP_MAX_ATTEMPTS, expiresAt, String(ip || '').slice(0, 64)]
   );
 
-  const sms = await sendOtpSms(norm, code);
+  const purpose = user?.__purpose === 'reset' ? 'reset' : 'login';
+  const sms = await sendOtpSms(norm, code, { purpose });
   if (!sms.ok) {
     throw makeErr(502, 'Could not send OTP SMS via gateway.', { gateway: sms.error || sms.gateway });
   }

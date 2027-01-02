@@ -41,11 +41,22 @@ const DISTRICTS: DistrictKey[] = ['Panipat', 'Test'];
 const DEMO_PASSWORD = '1234';
 
 export function Login({ onLogin, sessionExpired = false }: Props) {
-  const [mode, setMode]           = useState<'otp' | 'pin'>('otp');
+  const [mode, setMode]           = useState<'otp' | 'pin' | 'forgot'>('otp');
   const [rememberMe, setRememberMe] = useState(true);
   const [loginId, setLoginId]     = useState('');
   const [password, setPassword]   = useState('');
   const [showPw, setShowPw]       = useState(false);
+
+  // Forgot Password (SHO & MM via HRMS OTP) state
+  const [fpIdent, setFpIdent]           = useState('');
+  const [fpChallengeId, setFpChallengeId] = useState<string | null>(null);
+  const [fpMeta, setFpMeta]             = useState<{
+    masked: string; name?: string; station?: string; role?: string; upc?: string; dryRun?: boolean; devOtp?: string; ttl?: number;
+  } | null>(null);
+  const [fpCode, setFpCode]             = useState('');
+  const [fpNewPw, setFpNewPw]           = useState('');
+  const [fpConfirmPw, setFpConfirmPw]   = useState('');
+  const [fpDone, setFpDone]             = useState(false);
 
   // Mobile / UPC OTP state
   const [otpIdent, setOtpIdent]       = useState('');
@@ -100,19 +111,15 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
     && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
   const filteredSamples = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const pool = districtFilter === 'Panipat' && liveOfficers && liveOfficers.length > 0
       ? liveOfficers
       : SAMPLE_IDS.filter(s => s.district === districtFilter);
     return pool.filter(s => {
       if ((s.id === 'DEV-ADMIN' || s.role === 'DEV') && !isLocalHost) return false;
-      if (!q) return true;
-      return (
-        s.name.toLowerCase().includes(q) ||
-        s.role.toLowerCase().includes(q) ||
-        s.station.toLowerCase().includes(q) ||
-        s.id.toLowerCase().includes(q)
-      );
+      if (tokens.length === 0) return true;
+      const haystack = `${s.name} ${s.role} ${s.station} ${s.district} ${s.id}`.toLowerCase();
+      return tokens.every(tok => haystack.includes(tok));
     });
   }, [search, districtFilter, isLocalHost, liveOfficers]);
 
@@ -122,13 +129,92 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
     return () => clearTimeout(t);
   }, [challengeId, resendLeft]);
 
-  function switchMode(next: 'otp' | 'pin') {
+  function switchMode(next: 'otp' | 'pin' | 'forgot') {
     setMode(next);
     setMsg(null);
     setChallengeId(null);
     setOtpMeta(null);
     setOtpCode('');
     setResendLeft(0);
+    if (next !== 'forgot') {
+      setFpChallengeId(null);
+      setFpMeta(null);
+      setFpCode('');
+      setFpNewPw('');
+      setFpConfirmPw('');
+      setFpDone(false);
+    }
+  }
+
+  async function startForgot(e: React.FormEvent) {
+    e.preventDefault();
+    const id = fpIdent.trim();
+    if (!id) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api.startForgotPassword(id);
+      setFpChallengeId(r.challengeId);
+      setFpCode('');
+      setFpNewPw('');
+      setFpConfirmPw('');
+      setFpDone(false);
+      setFpMeta({
+        masked: r.maskedMobile,
+        name: r.displayName,
+        station: r.station,
+        role: r.role || r.designation,
+        upc: r.upc,
+        dryRun: r.dryRun,
+        devOtp: r.devOtp,
+        ttl: r.ttlMinutes,
+      });
+      setMsg({
+        kind: 'ok',
+        text: r.dryRun
+          ? `Reset OTP generated for ${r.displayName || 'officer'} (${r.maskedMobile}) — local dry-run mode.`
+          : `Reset OTP sent to ${r.maskedMobile}. Valid for ${r.ttlMinutes} minutes.`,
+      });
+    } catch (err) {
+      const e2 = err as ApiError;
+      const detail = String((e2.body && e2.body.error) || e2.message || '');
+      const hint = String((e2.body && e2.body.hint) || '');
+      setMsg({ kind: 'error', text: `${detail}${hint ? ` — ${hint}` : ''}` });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function finishForgot(e: React.FormEvent) {
+    e.preventDefault();
+    if (!fpChallengeId || fpCode.length !== 6) return;
+    const nw = fpNewPw.trim();
+    if (nw.length < 6) {
+      setMsg({ kind: 'error', text: 'New password must be at least 6 characters long.' });
+      return;
+    }
+    if (fpMeta?.upc && nw.toLowerCase() === fpMeta.upc.toLowerCase()) {
+      setMsg({ kind: 'error', text: 'Your new password cannot be your own UPC.' });
+      return;
+    }
+    if (nw !== fpConfirmPw.trim()) {
+      setMsg({ kind: 'error', text: 'New password and Confirm password do not match.' });
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api.verifyForgotPassword(fpChallengeId, fpCode, nw);
+      setFpDone(true);
+      if (r.user?.upc || r.user?.id) setLoginId(r.user.upc || r.user.id);
+      setPassword('');
+      setMsg({ kind: 'ok', text: r.message || 'Password updated successfully.' });
+    } catch (err) {
+      const e2 = err as ApiError;
+      setMsg({ kind: 'error', text: String((e2.body && e2.body.error) || e2.message || 'Could not reset password.') });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function doLogin(id: string, pw: string, via: 'form' | 'quick') {
@@ -407,35 +493,46 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
                     required
                     autoComplete="username"
                   />
-                  <label className="login-v5-lbl" htmlFor="login-pin-input">Security PIN</label>
+                  <label className="login-v5-lbl" htmlFor="login-pin-input">Password / Security PIN</label>
                   <div className="login-v5-pw-wrap">
                     <input
                       id="login-pin-input"
                       type={showPw ? 'text' : 'password'}
-                      inputMode="numeric"
                       className="login-v5-input mono"
                       value={password}
                       onChange={e => setPassword(e.target.value)}
-                      placeholder="••••"
+                      placeholder="Enter password or PIN"
                       autoComplete="current-password"
                     />
                     <button
                       type="button"
                       className="login-v5-pw-btn"
                       onClick={() => setShowPw(v => !v)}
-                      aria-label={showPw ? 'Hide PIN' : 'Show PIN'}
+                      aria-label={showPw ? 'Hide password' : 'Show password'}
                     >
                       {showPw ? 'Hide' : 'Show'}
                     </button>
                   </div>
-                  <label className="login-v5-remember">
-                    <input
-                      type="checkbox"
-                      checked={rememberMe}
-                      onChange={e => setRememberMe(e.target.checked)}
-                    />
-                    <span>Keep me signed in for 7 days</span>
-                  </label>
+                  <div className="login-v5-remember-row">
+                    <label className="login-v5-remember" style={{ margin: 0 }}>
+                      <input
+                        type="checkbox"
+                        checked={rememberMe}
+                        onChange={e => setRememberMe(e.target.checked)}
+                      />
+                      <span>Keep me signed in for 7 days</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="login-v5-forgot-link"
+                      onClick={() => {
+                        setFpIdent(loginId.trim());
+                        switchMode('forgot');
+                      }}
+                    >
+                      Forgot Password?
+                    </button>
+                  </div>
                   <p className="login-v5-note">
                     {pinHint}. Only <b>MM</b> and <b>SHO</b> of <b>{scopeLabel} district</b> may sign in.
                   </p>
@@ -448,6 +545,118 @@ export function Login({ onLogin, sessionExpired = false }: Props) {
                     {busy && !busyId ? 'Signing in…' : 'Sign In to e-Malkhana'}
                   </button>
                 </form>
+              )}
+
+              {/* FORGOT PASSWORD FLOW (SHO & MM ONLY) */}
+              {mode === 'forgot' && !fpChallengeId && (
+                <form onSubmit={startForgot} className="login-v5-form">
+                  <p className="login-v5-note" style={{ marginTop: 0 }}>
+                    <b>Reset Password</b> — Apna UPC ya HRMS mobile number daalo. Sirf active <b>SHO</b> aur <b>MM</b> ({scopeLabel}) ko OTP bheja jayega.
+                  </p>
+                  <label className="login-v5-lbl" htmlFor="fp-ident">UPC or Registered Mobile</label>
+                  <input
+                    id="fp-ident"
+                    type="text"
+                    className="login-v5-input mono"
+                    value={fpIdent}
+                    onChange={e => setFpIdent(e.target.value)}
+                    placeholder="10-digit mobile or UPC (e.g. 3F4L11)"
+                    autoFocus
+                    required
+                  />
+                  {msg && <div className={`form-msg show ${msg.kind}`}>{msg.text}</div>}
+                  <button
+                    type="submit"
+                    className="login-v5-go"
+                    disabled={busy || !fpIdent.trim()}
+                  >
+                    {busy ? 'Sending OTP…' : 'Send Reset OTP →'}
+                  </button>
+                  <div className="login-v5-otp-links">
+                    <button type="button" onClick={() => switchMode('pin')}>← Back to Sign In</button>
+                  </div>
+                </form>
+              )}
+
+              {mode === 'forgot' && fpChallengeId && !fpDone && (
+                <form onSubmit={finishForgot} className="login-v5-form">
+                  <div className="login-v5-otp-box">
+                    <div><b>{fpMeta?.name}</b> ({fpMeta?.role} · {fpMeta?.station})</div>
+                    <div>OTP sent to: <b>{fpMeta?.masked}</b> · Valid {fpMeta?.ttl || 5} min</div>
+                    {fpMeta?.dryRun && fpMeta?.devOtp && (
+                      <div className="login-v5-devotp">
+                        Local dry-run OTP: <code>{fpMeta.devOtp}</code>
+                      </div>
+                    )}
+                  </div>
+                  <label className="login-v5-lbl" htmlFor="fp-otp">6-Digit OTP</label>
+                  <input
+                    id="fp-otp"
+                    type="text"
+                    className="login-v5-input mono"
+                    value={fpCode}
+                    onChange={e => setFpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="••••••"
+                    inputMode="numeric"
+                    autoFocus
+                    required
+                  />
+                  <label className="login-v5-lbl" htmlFor="fp-new-pw">New Password (min 6 chars)</label>
+                  <input
+                    id="fp-new-pw"
+                    type={showPw ? 'text' : 'password'}
+                    className="login-v5-input"
+                    value={fpNewPw}
+                    onChange={e => setFpNewPw(e.target.value)}
+                    placeholder="Enter new password"
+                    autoComplete="new-password"
+                    required
+                  />
+                  <label className="login-v5-lbl" htmlFor="fp-confirm-pw">Confirm New Password</label>
+                  <input
+                    id="fp-confirm-pw"
+                    type={showPw ? 'text' : 'password'}
+                    className="login-v5-input"
+                    value={fpConfirmPw}
+                    onChange={e => setFpConfirmPw(e.target.value)}
+                    placeholder="Re-enter new password"
+                    autoComplete="new-password"
+                    required
+                  />
+                  {msg && <div className={`form-msg show ${msg.kind}`}>{msg.text}</div>}
+                  <button
+                    type="submit"
+                    className="login-v5-go"
+                    disabled={busy || fpCode.length !== 6 || fpNewPw.trim().length < 6}
+                  >
+                    {busy ? 'Updating…' : 'Verify & Set Password'}
+                  </button>
+                  <div className="login-v5-otp-links">
+                    <button type="button" onClick={() => { setFpChallengeId(null); setFpMeta(null); setMsg(null); }}>
+                      ← Change UPC / Mobile
+                    </button>
+                    <button type="button" onClick={() => setShowPw(v => !v)}>
+                      {showPw ? 'Hide passwords' : 'Show passwords'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {mode === 'forgot' && fpDone && (
+                <div className="login-v5-form">
+                  {msg && <div className={`form-msg show ${msg.kind}`}>{msg.text}</div>}
+                  <div className="login-v5-otp-box">
+                    <div><b>Password Updated</b></div>
+                    <div>Purane active sessions revoke ho gaye hain. Ab naye password se login karein.</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="login-v5-go"
+                    onClick={() => switchMode('pin')}
+                  >
+                    Back to Sign In →
+                  </button>
+                </div>
               )}
             </div>
 
